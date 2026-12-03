@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>SyncroMind</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="barra">
+      <span class="marca">SYNCROMIND</span>
+      <span class="estado"><span class="punto" aria-hidden="true"></span>LOCAL · SIN CONEXIÓN</span>
+    </header>
+
+    <main id="dashboard" class="dashboard" aria-labelledby="centro-titulo">
+      <h2 id="centro-titulo" class="seccion">CENTRO</h2>
+      <nav class="reticula">
+        <a class="modulo" href="#boveda">
+          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <span class="modulo-nombre">BÓVEDA</span>
+          <span class="modulo-desc">Conocimiento cifrado en Markdown</span>
+        </a>
+        <a class="modulo" href="#estudio">
+          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4"/></svg>
+          <span class="modulo-nombre">ESTUDIO</span>
+          <span class="modulo-desc">Enfoque Pomodoro con bloqueo activo</span>
+        </a>
+        <a class="modulo" href="#gimnasio">
+          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>
+          <span class="modulo-nombre">GIMNASIO</span>
+          <span class="modulo-desc">Bitácora de sobrecarga progresiva</span>
+        </a>
+      </nav>
+    </main>
+
+    <section id="vista-boveda" class="boveda" hidden>
+      <aside class="arbol-panel tarjeta">
+        <a class="volver" href="#">← CENTRO</a>
+        <h2 class="seccion">BÓVEDA</h2>
+        <form id="nueva-nota" class="nueva-nota">
+          <input id="nueva-ruta" placeholder="carpeta/nota" aria-label="Nueva nota (carpeta/nota)" maxlength="200" required />
+          <button type="submit" aria-label="Crear nota">+</button>
+        </form>
+        <nav id="arbol" class="arbol" aria-label="Notas"></nav>
+      </aside>
+      <div class="editor-panel tarjeta">
+        <div class="editor-cabecera">
+          <span id="nota-titulo" class="nota-titulo">Selecciona o crea una nota</span>
+          <button id="candado" class="candado" type="button" hidden aria-label="Mostrar hash SHA-256" aria-expanded="false">
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          </button>
+          <span id="cifrado" class="cifrado" hidden role="img" aria-label="Cifrada localmente (AES-256-GCM) e íntegra" title="Cifrada localmente (AES-256-GCM) e íntegra"></span>
+        </div>
+        <p id="hash" class="hash" hidden></p>
+        <p id="error" class="error" role="alert" hidden></p>
+        <textarea id="editor" spellcheck="false" disabled aria-label="Editor Markdown"></textarea>
+      </div>
+    </section>
+
+    <section id="vista-estudio" class="estudio" hidden>
+      <div class="estudio-nota tarjeta">
+        <div class="editor-cabecera">
+          <a class="volver" href="#">← CENTRO</a>
+          <select id="estudio-select" aria-label="Nota activa"></select>
+        </div>
+        <textarea id="estudio-editor" spellcheck="false" disabled aria-label="Nota activa (Markdown)"></textarea>
+      </div>
+      <div class="estudio-reloj tarjeta">
+        <h2 class="seccion">ESTUDIO</h2>
+        <div class="reloj-caja">
+          <svg id="reloj" class="reloj" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="pista" cx="60" cy="60" r="54" />
+            <circle id="arco" class="arco" cx="60" cy="60" r="54" />
+          </svg>
+          <span id="tiempo" class="tiempo" role="timer" aria-live="off">25:00</span>
+        </div>
+        <div class="controles">
+          <label class="minutos"><input id="minutos" type="number" min="1" max="120" value="25" /> MIN</label>
+          <button id="iniciar" class="boton" type="button">INICIAR</button>
+          <button id="cancelar" class="boton" type="button" hidden>CANCELAR</button>
+        </div>
+        <form id="reto" class="reto" hidden>
+          <span class="reto-titulo">BLOQUEO ACTIVO · MICRO-RETO</span>
+          <p id="reto-texto" class="reto-texto"></p>
+          <div class="controles">
+            <input id="reto-codigo" inputmode="numeric" autocomplete="off" aria-label="Código del micro-reto" required />
+            <button class="boton boton-critico" type="submit">DESBLOQUEAR</button>
+          </div>
+        </form>
+        <p id="estudio-msg" class="modulo-desc" role="status"></p>
+      </div>
+    </section>
+
+    <section id="vista-gimnasio" class="gimnasio" hidden>
+      <a class="volver" href="#">← CENTRO</a>
+      <h2 class="seccion">GIMNASIO</h2>
+      <form id="nuevo-ejercicio" class="controles nuevo-ejercicio">
+        <input id="ej-nombre" class="campo" placeholder="Ejercicio" aria-label="Nombre del ejercicio" maxlength="60" required />
+        <select id="ej-enfoque" class="campo" aria-label="Enfoque">
+          <option>Hipertrofia</option>
+          <option>Fuerza</option>
+        </select>
+        <label class="minutos">OBJETIVO <input id="ej-objetivo" class="campo" type="number" min="1" step="any" required aria-label="Tonelaje objetivo en kg" /> KG</label>
+        <button class="boton" type="submit">AÑADIR</button>
+      </form>
+      <p id="gim-msg" class="modulo-desc" role="status"></p>
+      <ul id="ejercicios" class="ejercicios"></ul>
+
+      <template id="tpl-ejercicio">
+        <li class="ejercicio">
+          <div class="ej-cabecera">
+            <span class="ej-nombre"></span>
+            <span class="ej-enfoque"></span>
+            <span class="ej-cifras"></span>
+          </div>
+          <div class="carga" role="meter" aria-valuemin="0">
+            <div class="carga-relleno"></div>
+            <div class="carga-objetivo"></div>
+          </div>
+          <form class="controles ej-registro">
+            <label class="minutos"><input name="series" class="campo" type="number" min="1" max="50" required aria-label="Series" /> SERIES</label>
+            <label class="minutos"><input name="reps" class="campo" type="number" min="1" max="100" required aria-label="Repeticiones" /> REPS</label>
+            <label class="minutos"><input name="peso" class="campo" type="number" min="0" max="1000" step="any" required aria-label="Peso en kg" /> KG</label>
+            <button class="boton" type="submit">REGISTRAR</button>
+            <button class="boton boton-critico ej-subir" type="button" hidden>SUBIR OBJETIVO</button>
+          </form>
+        </li>
+      </template>
+    </section>
+
+  </body>
+</html>
