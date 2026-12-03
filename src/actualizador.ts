@@ -9,6 +9,8 @@ const texto = document.getElementById("actualizacion-texto")!;
 const barra = document.getElementById("actualizacion-relleno")!;
 
 export async function buscarActualizacion() {
+  // En desarrollo (`tauri dev`, E2E) nunca: instalaría el release encima de la app real.
+  if (import.meta.env.DEV) return;
   let update;
   try {
     update = await check();

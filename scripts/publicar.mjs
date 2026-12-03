@@ -49,12 +49,14 @@ const URL = (n) => `https://github.com/${PUBLICO}/releases/download/${tag}/${enc
 const sig = (f) => readFileSync(`${f}.sig`, "utf8").trim();
 
 const win = uno(/-setup\.exe$/, "el instalador de Windows");
+const msi = uno(/\.msi$/, "el .msi de Windows");
 const mac = uno(/\.app\.tar\.gz$/, "el paquete de macOS");
 const lin = uno(/\.AppImage$/, "el AppImage de Linux");
 const nWin = poner(win, `SyncroMind_${version}_x64-setup.exe`);
+const nMsi = poner(msi, `SyncroMind_${version}_x64.msi`);
 const nMac = poner(mac, `SyncroMind_${version}_universal.app.tar.gz`);
 const nLin = poner(lin, `SyncroMind_${version}_amd64.AppImage`);
-for (const [re, n] of [[/\.msi$/, `SyncroMind_${version}_x64.msi`], [/\.dmg$/, `SyncroMind_${version}_universal.dmg`], [/\.deb$/, `SyncroMind_${version}_amd64.deb`], [/\.rpm$/, `SyncroMind_${version}.x86_64.rpm`], [/\.apk$/, `SyncroMind_${version}_android.apk`]]) {
+for (const [re, n] of [[/\.dmg$/, `SyncroMind_${version}_universal.dmg`], [/\.deb$/, `SyncroMind_${version}_amd64.deb`], [/\.rpm$/, `SyncroMind_${version}.x86_64.rpm`], [/\.apk$/, `SyncroMind_${version}_android.apk`]]) {
   const f = todos.find((p) => re.test(basename(p)));
   if (f) poner(f, n);
 }
@@ -64,6 +66,10 @@ const latest = {
   notes: notas,
   pub_date: new Date().toISOString(),
   platforms: {
+    // Cada instalación se actualiza con su mismo tipo de instalador; si no, el .msi y el .exe
+    // quedarían instalados a la vez. La clave genérica es el respaldo para versiones que no la distinguen.
+    "windows-x86_64-nsis": { signature: sig(win), url: URL(nWin) },
+    "windows-x86_64-msi": { signature: sig(msi), url: URL(nMsi) },
     "windows-x86_64": { signature: sig(win), url: URL(nWin) },
     "darwin-aarch64": { signature: sig(mac), url: URL(nMac) },
     "darwin-x86_64": { signature: sig(mac), url: URL(nMac) },
