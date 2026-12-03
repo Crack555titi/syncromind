@@ -1,7 +1,7 @@
 # 01_Resumen_y_Vision_SyncroMind.md
 
 ## Identidad del Proyecto
-**SyncroMind** es una aplicación integral, *open source* y de arquitectura *local-first* (desarrollada en Tauri y Rust), diseñada como un ecosistema de alto rendimiento que sincroniza el desarrollo cognitivo con el acondicionamiento físico.
+**SyncroMind** es una aplicación integral, privada (código cerrado) y de arquitectura *local-first* (desarrollada en Tauri y Rust), diseñada como un ecosistema de alto rendimiento que sincroniza el desarrollo cognitivo con el acondicionamiento físico.
 
 ## Pilares del Sistema
 * **Soberanía de Datos:** Arquitectura estricta sin servidores de autenticación ni inicio de sesión, garantizando anonimato total mediante cifrado local AES-256.
