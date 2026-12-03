@@ -45,7 +45,8 @@ let bloqueadoAntes = false;
 
 const mostrar = (texto: unknown) => (msg.textContent = texto ? String(texto) : "");
 const ed = crearEditor(editor, { guardado: () => mostrar(""), error: mostrar });
-const bloques = crearBloques($("bloques"), editor);
+const bloques = crearBloques($("bloques"), editor, $("propiedades"));
+const plantilla = $<HTMLSelectElement>("plantilla");
 let bloqueado = false;
 $("bloques").addEventListener("focusout", () => ed.guardar());
 
@@ -129,13 +130,22 @@ async function abrirPagina(ruta: string) {
   paginaVacia.hidden = !!actual;
   paginaRuta.textContent = actual ? actual.split("/").slice(0, -1).join(" / ") : "";
   paginaTitulo.textContent = actual ? actual.split("/").pop()! : "Sin página";
+  $("propiedades").hidden = !actual;
   bloques.cargar();
   bloques.fijarEditable(!!nota && !bloqueado);
   paginas.querySelectorAll<HTMLButtonElement>(".nota").forEach((b) => b.classList.toggle("activa", b.dataset.ruta === actual));
   if (nota) (document.querySelector<HTMLElement>("#bloques .texto") ?? null)?.focus();
 }
 
+async function refrescarPlantillas() {
+  const lista = await invoke<string[]>("listar_plantillas");
+  const elegida = plantilla.value;
+  plantilla.replaceChildren(new Option("Página vacía", ""), ...lista.map((p) => new Option(`Plantilla: ${p}`, p)));
+  plantilla.value = lista.includes(elegida) ? elegida : "";
+}
+
 async function refrescarPaginas() {
+  await refrescarPlantillas().catch(() => {}); // crea las de base la primera vez
   const rutas = await invoke<string[]>("listar_notas");
   paginas.replaceChildren(...rutas.map((r) => {
     const b = document.createElement("button");
@@ -169,7 +179,9 @@ formPagina.addEventListener("submit", async (e) => {
   const nombre = nuevaPagina.value.trim().replace(/\\/g, "/");
   const ruta = nombre.includes("/") ? nombre : `Anotador/${nombre}`;
   try {
-    await invoke("crear_nota", { ruta });
+    const p = (n: number) => String(n).padStart(2, "0");
+    const d = new Date();
+    await invoke("crear_nota", { ruta, plantilla: plantilla.value || null, fecha: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` });
     nuevaPagina.value = "";
     await refrescarPaginas();
     await abrirPagina(ruta);

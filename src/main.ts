@@ -1,3 +1,4 @@
+import { buscarActualizacion } from "./actualizador";
 import { montarAjustes } from "./ajustes";
 import { montarBoveda } from "./boveda";
 import { montarDashboard } from "./dashboard";
@@ -30,3 +31,4 @@ function enrutar() {
 
 window.addEventListener("hashchange", enrutar);
 enrutar();
+buscarActualizacion();

@@ -19,6 +19,12 @@ pub struct Config {
     pub modelo_gemini: String,
     /// Si Ollama no responde, usar Gemini (envía el texto a Google). Desactivado por defecto.
     pub respaldo_gemini: bool,
+    /// Permitir que IAs externas lean la Bóveda por MCP (solo lectura). Desactivado por defecto.
+    #[serde(default)]
+    pub mcp_activo: bool,
+    /// Carpetas que nunca se comparten por MCP (p. ej. «Diario»).
+    #[serde(default)]
+    pub mcp_excluir: Vec<String>,
 }
 
 impl Default for Config {
@@ -27,6 +33,8 @@ impl Default for Config {
             modelo_ollama: "llama3.1:8b".into(),
             modelo_gemini: "gemini-flash-latest".into(),
             respaldo_gemini: false,
+            mcp_activo: false,
+            mcp_excluir: vec![],
         }
     }
 }
@@ -81,14 +89,19 @@ fn validar_modelo(m: &str, extra: &[char]) -> Result<(), String> {
     }
 }
 
+/// Configuración guardada (cifrada) en la Bóveda; la lee también el servidor MCP en cada petición.
+pub fn leer_config(b: &Boveda) -> Result<Config, String> {
+    Ok(match b.leer_datos(DATOS)? {
+        Some(d) => serde_json::from_slice(&d).unwrap_or_default(),
+        None => Config::default(),
+    })
+}
+
 impl Ia {
     pub fn config(&self, b: &Boveda) -> Result<Config, String> {
         let mut g = self.config.lock().unwrap_or_else(|p| p.into_inner());
         if g.is_none() {
-            *g = Some(match b.leer_datos(DATOS)? {
-                Some(d) => serde_json::from_slice(&d).unwrap_or_default(),
-                None => Config::default(),
-            });
+            *g = Some(leer_config(b)?);
         }
         Ok(g.clone().unwrap_or_default())
     }
@@ -96,6 +109,13 @@ impl Ia {
     pub fn configurar(&self, b: &Boveda, c: Config) -> Result<(), String> {
         validar_modelo(&c.modelo_ollama, &[':', '/'])?;
         validar_modelo(&c.modelo_gemini, &[])?;
+        if c.mcp_excluir.len() > 20 {
+            return Err("Como mucho 20 carpetas excluidas.".into());
+        }
+        for carpeta in &c.mcp_excluir {
+            crate::boveda::validar(carpeta)
+                .map_err(|_| format!("Carpeta excluida no válida: «{carpeta}»."))?;
+        }
         b.guardar_datos(DATOS, &serde_json::to_vec(&c).map_err(|e| e.to_string())?)?;
         *self.config.lock().unwrap_or_else(|p| p.into_inner()) = Some(c);
         Ok(())

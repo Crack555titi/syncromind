@@ -1,7 +1,7 @@
 // Ajustes de IA: modelo de Ollama, clave BYOK de Gemini (al llavero del sistema) y respaldo opcional.
 import { invoke } from "@tauri-apps/api/core";
 
-interface Config { modelo_ollama: string; modelo_gemini: string; respaldo_gemini: boolean }
+interface Config { modelo_ollama: string; modelo_gemini: string; respaldo_gemini: boolean; mcp_activo: boolean; mcp_excluir: string[] }
 interface Estado extends Config { clave_gemini: boolean; ollama_ok: boolean; modelos: string[]; movil: boolean }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +15,9 @@ const borrar = $<HTMLButtonElement>("aj-borrar");
 const modeloGemini = $<HTMLInputElement>("aj-modelo-gemini");
 const respaldo = $<HTMLInputElement>("aj-respaldo");
 const msg = $("aj-msg");
+const mcp = $<HTMLInputElement>("aj-mcp");
+const mcpExcluir = $<HTMLInputElement>("aj-mcp-excluir");
+const mcpConfig = $("aj-mcp-config");
 
 const mostrar = (t: unknown) => (msg.textContent = t ? String(t) : "");
 
@@ -23,6 +26,9 @@ function pintar(e: Estado) {
   $("aj-ollama").hidden = e.movil;
   $("aj-respaldo-fila").hidden = e.movil;
   $("aj-movil").hidden = !e.movil;
+  $("aj-mcp-bloque").hidden = e.movil; // el servidor MCP es de escritorio
+  mcp.checked = e.mcp_activo;
+  mcpExcluir.value = e.mcp_excluir.join(", ");
   ollamaEstado.textContent = e.ollama_ok
     ? `Conectado · ${e.modelos.length} modelo(s) instalado(s)`
     : "No responde en 127.0.0.1:11434. Abre Ollama para usar la IA local.";
@@ -41,6 +47,8 @@ async function guardarConfig() {
     modelo_ollama: modeloOllama.value.trim(),
     modelo_gemini: modeloGemini.value.trim(),
     respaldo_gemini: respaldo.checked,
+    mcp_activo: mcp.checked,
+    mcp_excluir: mcpExcluir.value.split(",").map((c) => c.trim().replace(/\/+$/, "")).filter(Boolean),
   };
   try {
     await invoke("ia_configurar", { config });
@@ -76,7 +84,26 @@ borrar.addEventListener("click", async () => {
 
 $("aj-guardar").addEventListener("click", guardarConfig);
 
+$("aj-mcp-copiar").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(mcpConfig.textContent ?? "");
+    mostrar("Configuración copiada. Pégala en tu cliente MCP y reinícialo.");
+  } catch {
+    mostrar("No se pudo copiar: selecciona el texto y cópialo a mano.");
+  }
+});
+
+async function pintarConfigMcp() {
+  try {
+    const exe = await invoke<string>("mcp_comando");
+    mcpConfig.textContent = JSON.stringify({ mcpServers: { syncromind: { command: exe, args: ["--mcp"] } } }, null, 2);
+  } catch {
+    mcpConfig.textContent = "";
+  }
+}
+
 export async function montarAjustes() {
+  pintarConfigMcp();
   try {
     pintar(await invoke<Estado>("ia_estado"));
   } catch (e) {

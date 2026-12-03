@@ -2,7 +2,7 @@
 // abre SyncroMind con la depuración de WebView2 y pulsa todos los botones por el protocolo de DevTools (CDP).
 // Usa una carpeta de datos aparte (identificador com.syncromind.prueba) que se borra al empezar.
 // Uso: node scripts/e2e.mjs [carpeta-capturas]     (por defecto e2e-capturas/)
-import { spawn, execSync } from "node:child_process";
+import { spawn, spawnSync, execSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -97,6 +97,21 @@ async function tecla(key) {
   const vk = { Enter: 13, Backspace: 8, Escape: 27 }[key];
   for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk });
 }
+
+/** Cliente MCP mínimo: lanza `syncromind --mcp` como haría Claude Desktop y devuelve las respuestas JSON-RPC. */
+function mcp(...llamadas) {
+  const exe = join(root, "src-tauri", "target", "debug", process.platform === "win32" ? "syncromind.exe" : "syncromind");
+  const msgs = [
+    { jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } } },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    ...llamadas.map(([name, args], i) => (name === "tools/list" ? { jsonrpc: "2.0", id: i + 1, method: "tools/list" } : { jsonrpc: "2.0", id: i + 1, method: "tools/call", params: { name, arguments: args } })),
+  ];
+  const entrada = msgs.map((m) => JSON.stringify(m)).join("\n") + "\n";
+  const r = spawnSync(exe, ["--mcp"], { input: entrada, encoding: "utf8", env: { ...process.env, SYNCROMIND_DATOS: datosPrueba }, timeout: 20000 });
+  if (r.status !== 0) throw new Error(`mcp salió con ${r.status}: ${r.stderr}`);
+  return r.stdout.trim().split("\n").map((l) => JSON.parse(l));
+}
+const textoMcp = (resp) => ({ error: !!resp.result?.isError, texto: resp.result?.content?.[0]?.text ?? JSON.stringify(resp.error) });
 
 let capturas = 0;
 async function captura(nombre) {
@@ -210,6 +225,56 @@ await paso("Bóveda: [[enlace]], modo lectura saneado y enlaces entrantes", asyn
   return r;
 });
 
+await paso("Bóveda v0.2: grafo local, menciones, #etiquetas y búsqueda avanzada", async () => {
+  const r = await js(`
+    $.clic('[data-ruta="E2E/Otra"]');
+    await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra" && !$.q("#editor").disabled, 8000, "nota Otra");
+    $.escribir("#editor", "Ver [[Geografia|la capital]] y [[Inexistente]] #viaje #europa\\nHablando de geografia en general.");
+    await new Promise((r) => setTimeout(r, 1200));
+    await $.esperar(() => document.querySelectorAll("#grafo .grafo-nodo").length === 3, 8000, "grafo con 2 vecinos + activo");
+    if (!$.q("#grafo .grafo-nodo.activo")) throw new Error("sin nodo activo");
+    if (!$.q("#salientes .nota.fantasma")) throw new Error("enlace a nota inexistente no marcado");
+    await $.esperar(() => [...document.querySelectorAll("#etiquetas .etiqueta")].some((b) => b.textContent === "#viaje"), 8000, "etiqueta #viaje");
+    $.escribir("#buscar-nota", '#viaje "hablando de"');
+    await $.esperar(() => [...document.querySelectorAll("#arbol .nota")].map((b) => b.dataset.ruta).join() === "E2E/Otra", 5000, "búsqueda avanzada");
+    $.escribir("#buscar-nota", "");
+    $.clic('[data-ruta="${NOTA}"]');
+    await $.esperar(() => [...document.querySelectorAll("#menciones .nota")].some((b) => b.dataset.ruta === "E2E/Otra") === false && $.texto("#nota-titulo") === "${NOTA}", 8000, "nota Geografia");
+    return "grafo, enlaces fantasma, #etiquetas y #tag + frase exacta OK";`);
+  await captura("boveda-grafo");
+  return r;
+});
+
+await paso("Bóveda v0.2: autocompletado [[ ", async () => js(`
+  $.clic('[data-ruta="E2E/Otra"]');
+  await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra" && !$.q("#editor").disabled, 8000, "nota Otra");
+  const e = $.q("#editor"); e.focus(); e.setSelectionRange(e.value.length, e.value.length);
+  e.setRangeText("\\n[[Geog", e.value.length, e.value.length, "end"); e.dispatchEvent(new Event("input"));
+  await $.esperar(() => [...document.querySelectorAll(".hoja .menu-bloques .opcion")].some((o) => o.textContent.includes("Geografia")), 3000, "sugerencias");
+  e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await $.esperar(() => e.value.endsWith("[[Geografia]]"), 3000, "enlace completado");
+  return "[[Geog → [[Geografia]]";`));
+
+await paso("Bóveda v0.2: snapshot y restaurar versión", async () => js(`
+  $.clic('[data-ruta="E2E/Otra"]');
+  await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra" && !$.q("#editor").disabled, 8000, "nota Otra");
+  const antes = $.q("#editor").value;
+  $.escribir("#editor", "Texto corto"); // cambio grande → snapshot de la versión anterior
+  await new Promise((r) => setTimeout(r, 1200));
+  $.q("#versiones-panel").open = true; $.q("#versiones-panel").dispatchEvent(new Event("toggle"));
+  await $.esperar(() => document.querySelectorAll("#versiones .nota").length >= 1, 8000, "versión guardada");
+  $.q("#versiones .nota").click();
+  await $.esperar(() => $.visible("#version-banner"), 5000, "vista de versión"); // RESTAURAR solo existe con la versión abierta
+  window.confirm = () => true;
+  const n = document.querySelectorAll("#versiones .nota").length;
+  $.clic("#version-restaurar");
+  try {
+    await $.esperar(() => $.q("#editor").value === antes, 8000, "contenido restaurado");
+  } catch {
+    throw new Error("no restauró · versiones=" + n + " · error=" + ($.visible("#error") ? $.texto("#error") : "-") + " · banner=" + $.visible("#version-banner") + " · editor=" + JSON.stringify($.q("#editor").value.slice(0, 40)) + " · esperado=" + JSON.stringify(antes.slice(0, 40)));
+  }
+  return "snapshot cifrado restaurado";`));
+
 await paso("Bóveda: buscar y plegar carpetas", async () => js(`
   $.escribir("#buscar-nota", "geogra");
   const vistas = [...document.querySelectorAll("#arbol .nota")].map((b) => b.dataset.ruta);
@@ -222,6 +287,8 @@ await paso("Bóveda: buscar y plegar carpetas", async () => js(`
 
 await paso("Bóveda: candado muestra el SHA-256", async () => {
   const h = await js(`
+    $.clic('[data-ruta="${NOTA}"]'); // los pasos de IA que siguen preguntan sobre esta nota
+    await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}" && $.q("#editor").value.includes("Sena"), 8000, "nota Geografia");
     const e = $.q("#editor"); e.focus(); e.setSelectionRange(0, 6); e.dispatchEvent(new Event("select"));
     await $.esperar(() => $.visible("#candado"), 3000, "candado");
     $.clic("#candado");
@@ -249,6 +316,39 @@ await paso("Bóveda IA: PREGUNTAR libre", async () => {
   return t.replace(/\s+/g, " ").slice(0, 70) + "…";
 });
 
+await paso("MCP: apagado por defecto, la IA externa no lee nada", async () => {
+  const [ini, r] = mcp(["listar_notas", {}]);
+  if (ini.result?.serverInfo?.name !== "syncromind") throw new Error(JSON.stringify(ini));
+  const t = textoMcp(r);
+  if (!t.error || !t.texto.includes("desactivado")) throw new Error(JSON.stringify(t));
+  return "initialize OK · " + t.texto.slice(0, 50) + "…";
+});
+
+await paso("MCP: activado en Ajustes, la IA externa busca y lee (y respeta exclusiones)", async () => {
+  await js(`
+    $.clic(".ajustes-enlace");
+    await $.esperar(() => $.texto("#aj-mcp-config").includes("--mcp"), 8000, "configuración MCP");
+    $.q("#aj-mcp").checked = true;
+    $.escribir("#aj-mcp-excluir", "Sesiones");
+    $.clic("#aj-guardar");
+    await $.esperar(() => $.texto("#aj-msg") === "Ajustes guardados.", 5000, "guardado");`);
+  await captura("ajustes-mcp");
+  const [, herr, busca, lee, excl, peligro] = mcp(
+    ["tools/list"],
+    ["buscar_notas", { consulta: '"río Sena"' }],
+    ["leer_nota", { ruta: NOTA }],
+    ["leer_nota", { ruta: "Sesiones/Gimnasio 2026-01-01" }],
+    ["leer_nota", { ruta: "../fuera" }],
+  );
+  if (herr.result.tools.length !== 3) throw new Error("herramientas: " + JSON.stringify(herr.result));
+  const b = textoMcp(busca), l = textoMcp(lee), x = textoMcp(excl), p = textoMcp(peligro);
+  if (b.error || b.texto !== NOTA) throw new Error("buscar: " + JSON.stringify(b));
+  if (l.error || !l.texto.includes("río Sena")) throw new Error("leer: " + JSON.stringify(l));
+  if (!x.error || !x.texto.includes("excluida")) throw new Error("exclusión: " + JSON.stringify(x));
+  if (!p.error) throw new Error("ruta peligrosa aceptada");
+  return `3 herramientas · buscar «río Sena» → ${NOTA} · leer OK · Sesiones/ excluida · ../ rechazada`;
+});
+
 await paso("Gimnasio: añadir ejercicio y rechazar duplicado", async () => js(`
   $.ir("#gimnasio"); await $.esperar(() => $.visible("#vista-gimnasio"));
   $.escribir("#ej-nombre", "Sentadilla"); $.q("#ej-enfoque").value = "Fuerza"; $.escribir("#ej-objetivo", "2400"); $.enviar("#nuevo-ejercicio");
@@ -269,6 +369,23 @@ await paso("Gimnasio: REGISTRAR supera objetivo y SUBIR OBJETIVO", async () => {
     await $.esperar(() => t().querySelector(".ej-cifras").textContent.includes("2625"), 5000, "objetivo 2625");
     return antes + " → " + t().querySelector(".ej-cifras").textContent;`);
   await captura("gimnasio");
+  return r;
+});
+
+await paso("Gimnasio v0.2: RIR, PR en ámbar, descanso e historial", async () => {
+  const r = await js(`
+    const t = () => [...document.querySelectorAll("#ejercicios .ejercicio")].find((li) => li.querySelector(".ej-nombre").textContent === "Sentadilla");
+    $.q("#descanso-seg").value = "60";
+    const f = t().querySelector(".ej-registro");
+    f.elements.peso.value = 110; f.elements.tipo.value = "rir"; f.elements.esfuerzo.value = 1;
+    f.requestSubmit();
+    await $.esperar(() => !t().querySelector(".pr").hidden, 5000, "PR");
+    if (!$.visible("#descanso")) throw new Error("no arrancó el descanso");
+    t().querySelector(".ej-toggle").click();
+    await $.esperar(() => t().querySelector(".ej-historial li")?.textContent.includes("RIR 1"), 3000, "historial con RIR");
+    $.clic("#descanso-saltar");
+    return t().querySelector(".ej-prs").textContent;`);
+  await captura("gimnasio-pr");
   return r;
 });
 
@@ -302,7 +419,27 @@ await paso("Anotador: crear página y escribir por bloques (teclado real)", asyn
   return "título, tareas, separador y cita → Markdown correcto";
 });
 
+await paso("Anotador v0.2: plantilla + propiedades + callout/tabla/código", async () => {
+  const r = await js(`
+    await $.esperar(() => [...$.q("#plantilla").options].some((o) => o.value === "Resumen de Clase"), 8000, "plantillas de base");
+    $.q("#plantilla").value = "Resumen de Clase";
+    $.escribir("#nueva-pagina-ruta", "Clase E2E"); $.enviar("#nueva-pagina");
+    await $.esperar(() => $.texto("#pagina-titulo") === "Clase E2E", 8000, "página desde plantilla");
+    if ($.q('input[data-clave="estado"]').value !== "pendiente") throw new Error("propiedades no cargadas");
+    const m = $.q('input[data-clave="materia"]'); m.value = "Física"; m.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 1200));
+    const md = $.q("#estudio-editor").value;
+    if (!md.startsWith("---\\nmateria: Física\\nestado: pendiente\\n")) throw new Error(JSON.stringify(md.slice(0, 80)));
+    if (!$.q('#bloques .bloque[data-tipo="callout"][data-variante="WARN"]')) throw new Error("falta el callout de la plantilla");
+    $.q("#plantilla").value = "";
+    return "plantilla instanciada y propiedad sincronizada al YAML";`);
+  await captura("anotador-plantilla");
+  return r;
+});
+
 await paso("Anotador: marcar tarea y persistir cifrado", async () => js(`
+  $.clic('[data-ruta="Anotador/Plan E2E"].pagina-enlace');
+  await $.esperar(() => $.texto("#pagina-titulo") === "Plan E2E" && $.q("#bloques .casilla"), 8000, "página Plan E2E");
   $.q("#bloques .casilla").click();
   await new Promise((r) => setTimeout(r, 1200));
   $.clic('[data-ruta="${NOTA}"].pagina-enlace');
@@ -336,6 +473,13 @@ await paso("Pomodoro: bloque de 1 min termina en bloqueo", async () => {
     if ($.q("#bloques .texto").isContentEditable) throw new Error("la página sigue editable");
     const o = getComputedStyle($.q(".pagina-area")).opacity;
     return o === "0.2" ? "página al 20 %, ineditable" : "opacidad " + o;`);
+});
+
+await paso("MCP: durante el bloqueo la IA externa no lee la Bóveda", async () => {
+  const [, r] = mcp(["listar_notas", {}]);
+  const t = textoMcp(r);
+  if (!t.error || !t.texto.includes("bloqueada")) throw new Error(JSON.stringify(t));
+  return t.texto;
 });
 
 await paso("Bloqueo: Bóveda y Gimnasio rechazan cambios", async () => js(`

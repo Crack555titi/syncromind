@@ -8,9 +8,16 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::indice;
 
 const EXT: &str = ".md.enc";
 const NONCE_LEN: usize = 12;
+/// Snapshots: carpeta oculta, cada cuánto como mínimo y cuántos se conservan por nota.
+const HISTORIAL: &str = ".history";
+const INTERVALO_SNAPSHOT: Duration = Duration::from_secs(5 * 60);
+const MAX_SNAPSHOTS: usize = 30;
 const RESERVADOS_WIN: [&str; 22] = [
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -31,6 +38,34 @@ impl Nota {
     pub fn contenido(&self) -> &str {
         &self.contenido
     }
+}
+
+#[derive(Serialize)]
+pub struct Enlace {
+    destino: String,
+    /// Nota a la que resuelve, si existe.
+    ruta: Option<String>,
+}
+
+/// Conexiones de una nota, para el panel lateral y el grafo local.
+#[derive(Serialize)]
+pub struct Conexiones {
+    salientes: Vec<Enlace>,
+    entrantes: Vec<String>,
+    menciones: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct Version {
+    /// Milisegundos desde 1970 (también es el nombre del archivo).
+    id: u64,
+    bytes: u64,
+}
+
+fn ahora_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Acepta solo `carpeta/sub/nota` con letras, dígitos, espacio, `-` y `_`: sin `..`, rutas absolutas ni nombres reservados.
@@ -86,7 +121,9 @@ fn recorrer(base: &Path, dir: &Path, out: &mut Vec<String>) {
     for e in entradas.flatten() {
         let p = e.path();
         if p.is_dir() {
-            recorrer(base, &p, out);
+            if !e.file_name().to_string_lossy().starts_with('.') {
+                recorrer(base, &p, out); // .history y demás carpetas ocultas no son notas
+            }
         } else if let Some(rel) = p
             .strip_prefix(base)
             .ok()
@@ -186,6 +223,15 @@ impl Boveda {
     }
 
     pub fn guardar(&self, rel: &str, contenido: &str) -> Result<String, String> {
+        if let Ok(anterior) = self.leer(rel)
+            && self.merece_snapshot(rel, &anterior.contenido, contenido)
+        {
+            self.snapshot(rel, &anterior.contenido)?;
+        }
+        self.escribir(rel, contenido)
+    }
+
+    fn escribir(&self, rel: &str, contenido: &str) -> Result<String, String> {
         let destino = self.ruta(rel)?;
         let datos = self.sellar(rel, contenido.as_bytes())?;
         escribir_atomico(&destino, &datos)
@@ -222,42 +268,165 @@ impl Boveda {
         Boveda::abrir(dir, &[7u8; 32])
     }
 
-    /// Notas que enlazan a `rel` con `[[rel]]` o `[[nombre]]` (como Obsidian, sin distinguir mayúsculas).
-    pub fn enlaces_entrantes(&self, rel: &str) -> Vec<String> {
-        let nombre = rel.rsplit('/').next().unwrap_or(rel);
+    pub fn crear(&self, rel: &str) -> Result<String, String> {
+        self.crear_con(rel, "")
+    }
+
+    pub fn crear_con(&self, rel: &str, contenido: &str) -> Result<String, String> {
+        if self.ruta(rel)?.exists() {
+            return Err(format!("Ya existe una nota «{rel}»."));
+        }
+        self.escribir(rel, contenido)
+    }
+
+    /// Todas las notas legibles con su texto y antigüedad en días.
+    fn todas(&self) -> Vec<(String, String, Option<u64>)> {
+        let ahora = SystemTime::now();
         self.listar()
             .into_iter()
-            .filter(|r| r != rel)
-            .filter(|r| {
-                self.leer(r)
-                    .is_ok_and(|n| enlaza_a(&n.contenido, rel, nombre))
+            .filter_map(|r| {
+                let texto = self.leer(&r).ok()?.contenido;
+                let edad = self
+                    .ruta(&r)
+                    .ok()
+                    .and_then(|p| fs::metadata(p).ok()?.modified().ok())
+                    .and_then(|m| ahora.duration_since(m).ok())
+                    .map(|d| d.as_secs() / 86_400);
+                Some((r, texto, edad))
             })
             .collect()
     }
 
-    pub fn crear(&self, rel: &str) -> Result<String, String> {
-        if self.ruta(rel)?.exists() {
-            return Err(format!("Ya existe una nota «{rel}»."));
+    /// Enlaces salientes (resueltos o no), entrantes y menciones sin enlazar de `rel`.
+    pub fn conexiones(&self, rel: &str) -> Result<Conexiones, String> {
+        let texto = self.leer(rel)?.contenido;
+        let rutas = self.listar();
+        let nombre = indice::nombre(rel);
+        let salientes = indice::enlaces_salientes(&texto)
+            .into_iter()
+            .map(|d| Enlace {
+                ruta: indice::resolver(&d, &rutas).cloned(),
+                destino: d,
+            })
+            .collect();
+        let (mut entrantes, mut menciones) = (Vec::new(), Vec::new());
+        for (r, t, _) in self.todas().into_iter().filter(|(r, ..)| r != rel) {
+            let enlaza = indice::enlaces_salientes(&t)
+                .iter()
+                .any(|d| indice::resolver(d, &rutas).is_some_and(|x| x == rel));
+            if enlaza {
+                entrantes.push(r);
+            } else if indice::menciona(&t, nombre) {
+                menciones.push(r);
+            }
         }
-        self.guardar(rel, "")
-    }
-}
-
-/// ¿Contiene `texto` un `[[destino]]`, `[[destino|alias]]` o `[[destino#sección]]` hacia `rel` o `nombre`?
-fn enlaza_a(texto: &str, rel: &str, nombre: &str) -> bool {
-    texto
-        .split("[[")
-        .skip(1)
-        .filter_map(|t| t.split_once("]]"))
-        .any(|(dentro, _)| {
-            let destino = dentro
-                .split(['|', '#'])
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            destino == rel.to_lowercase() || destino == nombre.to_lowercase()
+        Ok(Conexiones {
+            salientes,
+            entrantes,
+            menciones,
         })
+    }
+
+    /// Etiquetas de toda la Bóveda con cuántas notas las usan, de más a menos usadas.
+    pub fn etiquetas(&self) -> Vec<(String, usize)> {
+        let mut cuenta: Vec<(String, usize)> = Vec::new();
+        for (_, t, _) in self.todas() {
+            for e in indice::etiquetas(&t) {
+                match cuenta.iter_mut().find(|(x, _)| *x == e) {
+                    Some((_, n)) => *n += 1,
+                    None => cuenta.push((e, 1)),
+                }
+            }
+        }
+        cuenta.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        cuenta
+    }
+
+    pub fn buscar(&self, consulta: &str) -> Vec<String> {
+        let c = indice::Consulta::parsear(consulta);
+        self.todas()
+            .into_iter()
+            .filter(|(r, t, e)| c.coincide(r, t, *e))
+            .map(|(r, ..)| r)
+            .collect()
+    }
+
+    // ---------- Snapshots en .history/<ruta>/<ms>.md.enc (cifrados, AAD = su ruta) ----------
+
+    fn dir_historial(&self, rel: &str) -> Result<PathBuf, String> {
+        validar(rel)?;
+        Ok(self.dir.join(HISTORIAL).join(rel))
+    }
+
+    /// Cambio significativo: pasaron 5 min desde el último snapshot o el tamaño varió un 25 % o más.
+    fn merece_snapshot(&self, rel: &str, anterior: &str, nuevo: &str) -> bool {
+        if anterior.trim().is_empty() || anterior == nuevo {
+            return false;
+        }
+        let (a, n) = (anterior.len() as f64, nuevo.len() as f64);
+        let ultimo = self.historial(rel).first().map(|v| v.id);
+        let viejo = ultimo.is_none_or(|ms| {
+            ahora_ms().saturating_sub(ms) >= INTERVALO_SNAPSHOT.as_millis() as u64
+        });
+        viejo || (a - n).abs() / a >= 0.25
+    }
+
+    fn snapshot(&self, rel: &str, contenido: &str) -> Result<(), String> {
+        let dir = self.dir_historial(rel)?;
+        let mut id = ahora_ms();
+        while dir.join(format!("{id}{EXT}")).exists() {
+            id += 1;
+        }
+        let aad = format!("{HISTORIAL}/{rel}/{id}");
+        let datos = self.sellar(&aad, contenido.as_bytes())?;
+        escribir_atomico(&dir.join(format!("{id}{EXT}")), &datos).map_err(|e| e.to_string())?;
+        for v in self.historial(rel).into_iter().skip(MAX_SNAPSHOTS) {
+            let _ = fs::remove_file(dir.join(format!("{}{EXT}", v.id)));
+        }
+        Ok(())
+    }
+
+    /// Versiones anteriores de `rel`, de la más nueva a la más vieja.
+    pub fn historial(&self, rel: &str) -> Vec<Version> {
+        let Ok(dir) = self.dir_historial(rel) else {
+            return vec![];
+        };
+        let mut v: Vec<Version> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let id = e.file_name().to_str()?.strip_suffix(EXT)?.parse().ok()?;
+                Some(Version {
+                    id,
+                    bytes: e.metadata().ok()?.len(),
+                })
+            })
+            .collect();
+        v.sort_by_key(|x| std::cmp::Reverse(x.id));
+        v
+    }
+
+    pub fn leer_version(&self, rel: &str, id: u64) -> Result<String, String> {
+        let datos = fs::read(self.dir_historial(rel)?.join(format!("{id}{EXT}")))
+            .map_err(|_| "Esa versión ya no existe.".to_string())?;
+        let plano = self
+            .desellar(&format!("{HISTORIAL}/{rel}/{id}"), &datos)
+            .ok_or("La versión no supera la verificación de integridad.")?;
+        String::from_utf8(plano).map_err(|_| "La versión no es texto UTF-8.".into())
+    }
+
+    /// Restaura una versión; antes guarda la actual como snapshot para poder deshacer.
+    pub fn restaurar(&self, rel: &str, id: u64) -> Result<String, String> {
+        let version = self.leer_version(rel, id)?;
+        if let Ok(actual) = self.leer(rel)
+            && !actual.contenido.trim().is_empty()
+            && actual.contenido != version
+        {
+            self.snapshot(rel, &actual.contenido)?;
+        }
+        self.escribir(rel, &version)
+    }
 }
 
 #[cfg(test)]
@@ -312,20 +481,65 @@ mod tests {
     }
 
     #[test]
-    fn enlaces_entrantes_estilo_obsidian() {
-        let b = boveda("enlaces");
-        b.guardar("Rust/Ownership", "# Ownership").unwrap();
-        b.guardar("Diario/Hoy", "Repasé [[ownership|el dueño]] y [[Otra]].")
+    fn conexiones_etiquetas_y_busqueda() {
+        let b = boveda("conexiones");
+        b.guardar(
+            "Rust/Ownership",
+            "# Ownership #rust\nVer [[Prestamos]] y [[Nada]].",
+        )
+        .unwrap();
+        b.guardar("Rust/Prestamos", "&T").unwrap();
+        b.guardar("Diario/Hoy", "Repasé [[ownership|el dueño]] #rust #diario")
             .unwrap();
         b.guardar("Indice", "Ver [[Rust/Ownership#reglas]]")
             .unwrap();
-        b.guardar("Suelta", "sin enlaces [[ ]] ni [[Ownershipx]]")
+        b.guardar("Suelta", "Hablé de ownership sin enlace.")
             .unwrap();
+        let c = b.conexiones("Rust/Ownership").unwrap();
+        assert_eq!(c.entrantes, vec!["Diario/Hoy", "Indice"]);
+        assert_eq!(c.menciones, vec!["Suelta"]);
+        let s: Vec<_> = c
+            .salientes
+            .iter()
+            .map(|e| (e.destino.as_str(), e.ruta.as_deref()))
+            .collect();
         assert_eq!(
-            b.enlaces_entrantes("Rust/Ownership"),
-            vec!["Diario/Hoy", "Indice"]
+            s,
+            vec![("Prestamos", Some("Rust/Prestamos")), ("Nada", None)]
         );
-        assert!(b.enlaces_entrantes("Indice").is_empty());
+        assert_eq!(b.etiquetas()[0], ("rust".to_string(), 2));
+        assert_eq!(b.buscar("#rust #diario"), vec!["Diario/Hoy"]);
+        assert_eq!(b.buscar("\"sin enlace\" dias:1"), vec!["Suelta"]);
+    }
+
+    #[test]
+    fn snapshots_y_restaurar() {
+        let b = boveda("historial");
+        b.guardar("n", "").unwrap();
+        b.guardar("n", "versión uno").unwrap(); // venía vacía: sin snapshot
+        assert!(b.historial("n").is_empty());
+        b.guardar("n", "versión uno con mucho más texto añadido")
+            .unwrap(); // +25 %: snapshot
+        assert_eq!(b.historial("n").len(), 1);
+        b.guardar("n", "versión uno con mucho más texto añadido!")
+            .unwrap(); // cambio pequeño y reciente
+        assert_eq!(b.historial("n").len(), 1);
+        assert!(
+            b.listar().iter().all(|r| !r.contains(".history")),
+            "los snapshots no son notas"
+        );
+        let id = b.historial("n")[0].id;
+        assert_eq!(b.leer_version("n", id).unwrap(), "versión uno");
+        b.restaurar("n", id).unwrap();
+        assert_eq!(b.leer("n").unwrap().contenido, "versión uno");
+        assert_eq!(
+            b.historial("n").len(),
+            2,
+            "la versión reemplazada queda guardada"
+        );
+        let p = b.dir.join(".history/n").join(format!("{id}.md.enc"));
+        fs::write(&p, b"alterado-alterado-alterado").unwrap();
+        assert!(b.leer_version("n", id).is_err());
     }
 
     #[test]

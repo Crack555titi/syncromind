@@ -31,7 +31,6 @@ body { display: flex; flex-direction: column; }
   border-bottom: 1px solid var(--trazo);
 }
 .marca { color: var(--acero); font-weight: 600; letter-spacing: 0.12em; }
-.estado { font-size: 0.75rem; letter-spacing: 0.08em; opacity: 0.6; display: flex; align-items: center; gap: 0.5rem; }
 .punto { width: 6px; height: 6px; border-radius: 50%; background: var(--acero); }
 
 /* Títulos de sección en azul acero, mayúsculas */
@@ -598,6 +597,168 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
   .arco, .pagina-area { transition: none; }
 }
 
+/* Bóveda v0.2: grafo local, etiquetas, enlaces fantasma, versiones y autocompletado [[ */
+.enlaces-panel { overflow: auto; }
+.grafo { width: 100%; aspect-ratio: 6 / 5; border: 1px solid var(--trazo); border-radius: 8px; }
+.grafo-fondo { fill: var(--espacio); } /* fondo #121418 */
+.grafo-arista { stroke: var(--trazo); stroke-width: 1; }
+.grafo-nodo { cursor: pointer; outline: none; }
+.grafo-nodo circle { fill: var(--acero); stroke: var(--espacio); stroke-width: 2; transition: r 120ms ease; }
+.grafo-nodo text { fill: var(--texto); font-size: 9px; opacity: 0.75; pointer-events: none; }
+.grafo-nodo:hover circle, .grafo-nodo:focus-visible circle { r: 8; }
+.grafo-nodo.fantasma circle { fill: var(--espacio); stroke: var(--acero); stroke-dasharray: 2 2; }
+.grafo-nodo.activo { cursor: default; }
+.grafo-nodo.activo circle { fill: var(--ambar); } /* nodo activo/seleccionado */
+.grafo-nodo.activo text { opacity: 1; font-weight: 600; }
+.nota.fantasma { opacity: 0.5; font-style: italic; }
+.etiquetas { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.etiqueta {
+  padding: 0.15rem 0.5rem;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--acero);
+  background: var(--acero-suave, rgba(77, 118, 161, 0.14));
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.etiqueta:hover, .etiqueta:focus-visible { outline: none; border-color: var(--acero); }
+.versiones-panel summary { cursor: pointer; list-style: none; }
+.versiones-panel summary::-webkit-details-marker { display: none; }
+.versiones-panel summary::after { content: " ›"; }
+.versiones-panel[open] summary::after { content: " ⌄"; }
+.version-banner { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 1.25rem; font-size: 0.8rem; border-bottom: 1px solid var(--trazo); background: var(--acero-suave, rgba(77, 118, 161, 0.14)); }
+.version-banner span { flex: 1; }
+.hoja { position: relative; }
+
+/* Anotador v0.2: propiedades, callouts, código y tablas */
+#plantilla { width: 100%; }
+.propiedades { display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 0.75rem; margin: -0.5rem 0 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--trazo); }
+.propiedades[hidden] { display: none; }
+.propiedad { display: contents; font-size: 0.85rem; }
+.propiedad span { padding: 0.35rem 0; opacity: 0.55; }
+.campo-prop {
+  padding: 0.3rem 0.5rem;
+  font: inherit;
+  color: var(--texto);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color-scheme: dark;
+}
+.campo-prop:hover { background: var(--tarjeta); }
+.campo-prop:focus-visible { outline: none; border-color: var(--acero); background: var(--tarjeta); }
+
+.bloque[data-tipo="callout"], .callout {
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  margin: 0.25rem 0;
+  border-radius: 8px;
+  border-left: 3px solid var(--acero);
+  background: rgba(77, 118, 161, 0.12);
+}
+.bloque[data-tipo="callout"][data-variante="WARN"], .callout[data-variante="WARN"] { border-left-color: var(--ambar); background: rgba(255, 176, 0, 0.08); } /* aviso = alerta */
+.callout-etiqueta {
+  flex: none;
+  padding: 0.1rem 0.4rem;
+  font: 600 0.65rem/1.6 inherit;
+  letter-spacing: 0.1em;
+  color: var(--acero);
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.bloque[data-variante="WARN"] .callout-etiqueta { color: var(--ambar); }
+
+.bloque[data-tipo="codigo"] { display: block; }
+.codigo-cuerpo { position: relative; padding: 0.8rem 1rem; background: var(--tarjeta); border: 1px solid var(--trazo); border-radius: 8px; }
+.codigo-cuerpo .texto { font: 0.88rem/1.55 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto; min-height: 1.5em; }
+.lenguaje {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.5rem;
+  width: 7rem;
+  padding: 0.1rem 0.35rem;
+  font: 0.7rem ui-monospace, Consolas, monospace;
+  text-align: right;
+  color: var(--texto);
+  opacity: 0.6;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+.lenguaje:focus-visible { outline: none; opacity: 1; border-color: var(--acero); }
+
+.bloque[data-tipo="tabla"] { display: block; overflow-x: auto; }
+.bloque[data-tipo="tabla"] table { border-collapse: collapse; min-width: 50%; }
+.bloque[data-tipo="tabla"] th, .bloque[data-tipo="tabla"] td { min-width: 6rem; padding: 0.35rem 0.6rem; border: 1px solid var(--trazo); text-align: left; vertical-align: top; }
+.bloque[data-tipo="tabla"] th { font-weight: 600; background: var(--tarjeta); }
+.celda { outline: none; }
+.tabla-acciones { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; opacity: 0; transition: opacity 120ms ease; }
+.bloque[data-tipo="tabla"]:hover .tabla-acciones, .bloque[data-tipo="tabla"]:focus-within .tabla-acciones { opacity: 1; }
+
+/* Gimnasio v0.2: barra de rutinas, descanso, esfuerzo, PR e historial */
+.gim-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
+.gim-barra .campo { width: auto; }
+.rutina-form { gap: 0.6rem; }
+.rutina-form .campo { max-width: 22rem; }
+.rutina-ejercicios { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+
+.descanso {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--tarjeta);
+  border: 1px solid var(--acero);
+  border-radius: var(--radio);
+}
+.descanso[hidden] { display: none; }
+.descanso-titulo { font-size: 0.72rem; letter-spacing: 0.14em; opacity: 0.7; }
+.descanso-tiempo { min-width: 7.5rem; font: 500 1.15rem ui-monospace, Consolas, monospace; color: var(--acero); }
+.descanso-barra { flex: 1; height: 8px; border-radius: 4px; background: var(--estructura); overflow: hidden; }
+.descanso-relleno { height: 100%; width: 0; background: var(--acero); transition: width 200ms linear, background 200ms ease; }
+.descanso.terminado { border-color: var(--ambar); }
+.descanso.terminado .descanso-tiempo { color: var(--ambar); }
+.descanso.terminado .descanso-relleno { background: var(--ambar); } /* fin del descanso */
+
+.ej-toggle { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+.ej-toggle::after { content: " ›"; opacity: 0.5; }
+.ej-toggle[aria-expanded="true"]::after { content: " ⌄"; }
+.ej-toggle:hover, .ej-toggle:focus-visible { outline: none; color: var(--acero); }
+.pr {
+  padding: 0.05rem 0.45rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ambar);
+  border: 1px solid var(--ambar);
+  border-radius: 4px;
+} /* récord personal superado */
+.pr[hidden] { display: none; }
+.campo-esfuerzo { width: auto !important; padding-right: 0.2rem; }
+.ej-detalle { display: grid; gap: 0.4rem; padding-top: 0.5rem; border-top: 1px solid var(--trazo); }
+.ej-detalle[hidden] { display: none; }
+.evolucion { width: 100%; max-width: 420px; height: 60px; }
+.evolucion-linea { fill: none; stroke: var(--acero); stroke-width: 2; stroke-linejoin: round; }
+.evolucion-punto { fill: var(--tarjeta); stroke: var(--acero); stroke-width: 2; }
+.evolucion-punto.pr { fill: var(--ambar); stroke: var(--ambar); }
+.ej-prs { margin: 0; font-size: 0.82rem; }
+.ej-historial { margin: 0; padding-left: 1.1rem; font: 0.8rem/1.7 ui-monospace, Consolas, monospace; opacity: 0.8; }
+
+.mcp-config { margin: 0; padding: 0.75rem 1rem; overflow-x: auto; font: 0.8rem/1.5 ui-monospace, Consolas, monospace; background: var(--estructura); border: 1px solid var(--trazo); border-radius: 8px; user-select: all; }
+.mcp-config:empty { display: none; }
+
+/* Banner de actualización automática */
+.actualizacion { display: flex; align-items: center; gap: 1rem; padding: 0.45rem 2rem; font-size: 0.8rem; background: var(--tarjeta); border-bottom: 1px solid var(--acero); }
+.actualizacion[hidden] { display: none; }
+.actualizacion .descanso-barra { max-width: 280px; }
+
 /* ======================================================================
    Capa visual: profundidad, brillos y movimiento — solo colores de la paleta
    (con transparencia). Va al final para sobrescribir lo anterior.
@@ -752,7 +913,6 @@ body {
    ====================================================================== */
 @media (max-width: 760px) {
   .barra { padding: 0.75rem 1rem; padding-top: max(0.75rem, env(safe-area-inset-top)); }
-  .estado { display: none; }
   .barra-inferior { gap: 0; justify-content: space-around; padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
   .barra-inferior a { min-width: 0; font-size: 0.62rem; }
 

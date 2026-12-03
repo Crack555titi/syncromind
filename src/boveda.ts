@@ -1,7 +1,8 @@
 // Bóveda al estilo Obsidian: explorador plegable con búsqueda, edición/lectura, [[enlaces]] y enlaces entrantes.
 // Cifrado y hash ocurren en Rust. El texto se edita como texto plano; la lectura pasa por markdown.ts (saneado).
 import { invoke } from "@tauri-apps/api/core";
-import { crearEditor } from "./editor";
+import { autocompletarEnlaces, crearEditor } from "./editor";
+import { dibujarGrafo } from "./grafo";
 import { consultar } from "./ia";
 import { renderizar } from "./markdown";
 
@@ -18,6 +19,14 @@ const tituloNota = $("nota-titulo");
 const tituloInline = $("titulo-inline");
 const conteo = $("conteo");
 const enlaces = $("enlaces");
+const salientes = $("salientes");
+const menciones = $("menciones");
+const etiquetasEl = $("etiquetas");
+const grafo = document.getElementById("grafo") as unknown as SVGSVGElement;
+const versiones = $("versiones");
+const versionesPanel = $<HTMLDetailsElement>("versiones-panel");
+const banner = $("version-banner");
+const bannerTexto = $("version-texto");
 const candado = $<HTMLButtonElement>("candado");
 const hash = $("hash");
 const cifrado = $("cifrado");
@@ -28,6 +37,12 @@ const nuevaRuta = $<HTMLInputElement>("nueva-ruta");
 let rutas: string[] = [];
 const cerradas = new Set<string>(); // carpetas plegadas por el usuario
 let leyendo = false;
+let viendoVersion: number | null = null; // id de la versión anterior que se está mirando
+let resultados: string[] | null = null; // resultado de la búsqueda avanzada (null = sin filtro)
+
+interface Enlace { destino: string; ruta: string | null }
+interface Conexiones { salientes: Enlace[]; entrantes: string[]; menciones: string[] }
+interface Version { id: number; bytes: number }
 
 function mostrarError(e: unknown) {
   error.textContent = String(e);
@@ -40,8 +55,18 @@ function marcarIntegra(sha: string) {
   error.hidden = true;
 }
 
+let esperaConexiones: number | undefined;
 const ed = crearEditor(editor, {
-  guardado: marcarIntegra,
+  guardado(sha) {
+    marcarIntegra(sha);
+    // Enlaces y #etiquetas cambian al escribir: refrescar los paneles sin saturar (como mucho cada 2 s).
+    clearTimeout(esperaConexiones);
+    esperaConexiones = window.setTimeout(() => {
+      if (ed.ruta) pintarConexiones(ed.ruta);
+      pintarEtiquetas();
+      if (versionesPanel.open) pintarVersiones();
+    }, 2000);
+  },
   error(e) {
     cifrado.hidden = true;
     mostrarError(e);
@@ -61,6 +86,7 @@ function fijarModo(lectura_: boolean) {
   editor.hidden = leyendo;
   lectura.hidden = !leyendo;
   if (leyendo) lectura.innerHTML = renderizar(editor.value); // saneado con DOMPurify
+  salirDeVersion();
 }
 
 async function abrir(ruta: string) {
@@ -79,18 +105,116 @@ async function abrir(ruta: string) {
   marcarIntegra(nota.sha256);
   fijarModo(leyendo);
   if (!leyendo) editor.focus();
-  pintarEnlaces(ruta);
+  pintarConexiones(ruta);
+  if (versionesPanel.open) pintarVersiones();
 }
 
-async function pintarEnlaces(ruta: string) {
+async function pintarConexiones(ruta: string) {
   try {
-    const lista = await invoke<string[]>("enlaces_entrantes", { ruta });
+    const c = await invoke<Conexiones>("conexiones", { ruta });
     if (ed.ruta !== ruta) return; // se abrió otra nota mientras tanto
-    enlaces.replaceChildren(...(lista.length ? lista.map((r) => botonNota(r)) : [vacio("Ninguna nota enlaza aquí.")]));
+    const lista = (el: HTMLElement, items: HTMLElement[], vacioTxt: string) => el.replaceChildren(...(items.length ? items : [vacio(vacioTxt)]));
+    lista(salientes, c.salientes.map((e) => {
+      const b = botonNota(e.ruta ?? e.destino, e.destino);
+      if (!e.ruta) {
+        b.classList.add("fantasma");
+        b.title = `Crear «${e.destino}»`;
+        b.onclick = () => seguirEnlace(e.destino); // nota inexistente: se crea al abrirla
+      }
+      return b;
+    }), "Esta nota no enlaza a otras.");
+    lista(enlaces, c.entrantes.map((r) => botonNota(r)), "Ninguna nota enlaza aquí.");
+    lista(menciones, c.menciones.map((r) => botonNota(r)), "Sin menciones sueltas.");
+    const vecinos = [
+      ...c.salientes.map((e) => ({ ruta: e.ruta ?? e.destino, etiqueta: (e.ruta ?? e.destino).split("/").pop()!, existe: !!e.ruta })),
+      ...c.entrantes.filter((r) => !c.salientes.some((e) => e.ruta === r)).map((r) => ({ ruta: r, etiqueta: r.split("/").pop()!, existe: true })),
+    ];
+    dibujarGrafo(grafo, ruta.split("/").pop()!, vecinos, (v) => (v.existe ? abrir(v.ruta) : seguirEnlace(v.ruta)));
   } catch {
-    enlaces.replaceChildren();
+    [salientes, enlaces, menciones].forEach((el) => el.replaceChildren());
   }
 }
+
+async function pintarEtiquetas() {
+  try {
+    const lista = await invoke<[string, number][]>("etiquetas");
+    etiquetasEl.replaceChildren(...(lista.length ? lista.map(([tag, n]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "etiqueta";
+      b.textContent = `#${tag}`;
+      b.title = `${n} nota(s)`;
+      b.addEventListener("click", () => {
+        buscar.value = `#${tag}`;
+        buscar.dispatchEvent(new Event("input"));
+      });
+      return b;
+    }) : [vacio("Sin etiquetas. Escribe #tag en una nota.")]));
+  } catch {
+    etiquetasEl.replaceChildren();
+  }
+}
+
+// ---- Versiones anteriores (snapshots en .history/) ----
+const fechaHora = new Intl.DateTimeFormat("es", { dateStyle: "short", timeStyle: "short" });
+
+async function pintarVersiones() {
+  const ruta = ed.ruta;
+  if (!ruta) return versiones.replaceChildren(vacio("Abre una nota."));
+  try {
+    const lista = await invoke<Version[]>("historial_nota", { ruta });
+    versiones.replaceChildren(...(lista.length ? lista.map((v) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "nota";
+      b.textContent = `${fechaHora.format(new Date(v.id))} · ${(v.bytes / 1024).toFixed(1)} KB`;
+      b.addEventListener("click", () => verVersion(ruta, v.id));
+      return b;
+    }) : [vacio("Aún no hay versiones: se guardan solas ante cambios grandes o cada 5 min de edición.")]));
+  } catch (e) {
+    mostrarError(e);
+  }
+}
+
+async function verVersion(ruta: string, id: number) {
+  try {
+    const texto = await invoke<string>("leer_version", { ruta, id });
+    viendoVersion = id;
+    bannerTexto.textContent = `Versión del ${fechaHora.format(new Date(id))} (solo lectura)`;
+    banner.hidden = false;
+    editor.hidden = true;
+    lectura.hidden = false;
+    lectura.innerHTML = renderizar(texto); // saneado con DOMPurify
+  } catch (e) {
+    mostrarError(e);
+  }
+}
+
+function salirDeVersion() {
+  if (viendoVersion === null) return;
+  viendoVersion = null;
+  banner.hidden = true;
+}
+
+$("version-volver").addEventListener("click", () => {
+  salirDeVersion();
+  fijarModo(leyendo);
+});
+$("version-restaurar").addEventListener("click", async () => {
+  const ruta = ed.ruta;
+  if (!ruta || viendoVersion === null) return;
+  if (!confirm("¿Restaurar esta versión? La actual se guarda antes como versión anterior.")) return;
+  try {
+    await ed.guardar(); // no perder lo último escrito
+    await invoke("restaurar_version", { ruta, id: viendoVersion });
+    salirDeVersion();
+    await abrir(ruta);
+    pintarVersiones();
+  } catch (e) {
+    mostrarError(e);
+  }
+});
+versionesPanel.addEventListener("toggle", () => versionesPanel.open && pintarVersiones());
 
 function botonNota(ruta: string, texto = ruta) {
   const b = document.createElement("button");
@@ -146,8 +270,8 @@ function marcarActiva(ruta: string | null) {
 }
 
 function pintarArbol() {
-  const filtro = buscar.value.trim().toLowerCase();
-  const lista = filtro ? rutas.filter((r) => r.toLowerCase().includes(filtro)) : rutas;
+  const filtro = buscar.value.trim();
+  const lista = filtro ? (resultados ?? rutas.filter((r) => r.toLowerCase().includes(filtro.toLowerCase()))) : rutas;
   arbol.replaceChildren(lista.length ? pintar(construir(lista)) : vacio(filtro ? "Sin coincidencias." : "Sin notas todavía."));
   marcarActiva(ed.ruta);
 }
@@ -156,6 +280,7 @@ async function refrescarArbol() {
   try {
     rutas = await invoke<string[]>("listar_notas");
     pintarArbol();
+    pintarEtiquetas();
   } catch (e) {
     mostrarError(e);
   }
@@ -196,7 +321,26 @@ vista.addEventListener("keydown", (e) => {
     fijarModo(!leyendo);
   }
 });
-buscar.addEventListener("input", pintarArbol);
+// Búsqueda: filtro instantáneo por ruta y, tras una pausa, búsqueda avanzada en Rust (#tag, "frase", dias:N).
+let esperaBusqueda: number | undefined;
+buscar.addEventListener("input", () => {
+  resultados = null;
+  pintarArbol();
+  clearTimeout(esperaBusqueda);
+  const q = buscar.value.trim();
+  if (!q) return;
+  esperaBusqueda = window.setTimeout(async () => {
+    try {
+      const r = await invoke<string[]>("buscar_notas", { consulta: q });
+      if (buscar.value.trim() !== q) return;
+      resultados = r;
+      pintarArbol();
+    } catch (e) {
+      mostrarError(e);
+    }
+  }, 250);
+});
+autocompletarEnlaces(editor, () => rutas);
 
 // Candado: aparece al seleccionar texto y despliega el hash SHA-256 del archivo.
 function ocultarCandado() {
@@ -253,5 +397,5 @@ $("ia-form").addEventListener("submit", (e) => {
 
 export function montarBoveda() {
   refrescarArbol();
-  if (ed.ruta) pintarEnlaces(ed.ruta);
+  if (ed.ruta) pintarConexiones(ed.ruta);
 }

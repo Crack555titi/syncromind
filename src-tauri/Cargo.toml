@@ -1,6 +1,6 @@
 [package]
 name = "syncromind"
-version = "0.1.0"
+version = "0.2.0"
 description = "SyncroMind: ecosistema local-first mente-cuerpo"
 edition = "2024"
 
@@ -39,3 +39,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # Android no tiene llavero compatible: ver src/secreto.rs
 [target.'cfg(not(target_os = "android"))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
+
+
+# Actualización automática: solo escritorio (en móvil la actualizan las tiendas).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"

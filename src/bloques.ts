@@ -1,21 +1,28 @@
 // Editor por bloques al estilo Notion sobre un <textarea> oculto que guarda el Markdown
-// (así reutiliza el autoguardado cifrado de editor.ts). Cada bloque es contenteditable="plaintext-only":
-// el navegador nunca inserta HTML, ni al pegar.
-import { atajo, parsear, serializar, type Bloque, type Tipo } from "./bloques-md";
+// (así reutiliza el autoguardado cifrado de editor.ts). Todo lo editable es contenteditable="plaintext-only":
+// el navegador nunca inserta HTML, ni al pegar. Arriba, las propiedades (frontmatter YAML) como en Notion.
+import { atajo, parsear, separar, serializar, unir, type Bloque, type Propiedades, type Tipo, type Variante } from "./bloques-md";
 
-const MENU: [Tipo, string, string][] = [
+type Opcion = Tipo | "aviso";
+const MENU: [Opcion, string, string][] = [
   ["p", "Texto", "Párrafo simple"],
   ["h1", "Título 1", "Encabezado grande"],
   ["h2", "Título 2", "Encabezado mediano"],
   ["h3", "Título 3", "Encabezado pequeño"],
   ["lista", "Lista", "Lista con viñetas"],
-  ["tarea", "Tarea", "Casilla para marcar"],
-  ["cita", "Cita", "Texto destacado"],
+  ["tarea", "Checklist", "Casilla para marcar"],
+  ["callout", "Callout nota", "> [!NOTE] destacado"],
+  ["aviso", "Callout aviso", "> [!WARN] advertencia"],
+  ["tabla", "Tabla", "Filas y columnas editables"],
+  ["codigo", "Código", "Bloque con lenguaje"],
+  ["cita", "Cita", "Texto citado"],
   ["divisor", "Separador", "Línea divisoria"],
 ];
-const PLACEHOLDER: Partial<Record<Tipo, string>> = { h1: "Título 1", h2: "Título 2", h3: "Título 3", lista: "Lista", tarea: "Tarea", cita: "Cita" };
+const PLACEHOLDER: Partial<Record<Tipo, string>> = { h1: "Título 1", h2: "Título 2", h3: "Título 3", lista: "Lista", tarea: "Tarea", cita: "Cita", callout: "Escribe el callout…", codigo: "// código" };
+const PROPS_BASE = ["materia", "estado", "fecha", "tags"];
+const ETIQUETA_PROP: Record<string, string> = { materia: "Materia", estado: "Estado", fecha: "Fecha", tags: "Etiquetas" };
 
-export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
+export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, propsEl: HTMLElement) {
   const menu = document.createElement("div");
   menu.className = "menu-bloques";
   menu.setAttribute("role", "listbox");
@@ -23,46 +30,162 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
   let menuBloque: HTMLElement | null = null;
   let menuIndice = 0;
   let editable = false;
+  let clavesOriginales = new Set<string>();
+  let crudo: string | undefined; // frontmatter que no se sabe reescribir: se guarda intacto
 
   const bloques = () => [...raiz.querySelectorAll<HTMLElement>(":scope > .bloque")];
-  const textoDe = (b: HTMLElement) => b.querySelector<HTMLElement>(".texto");
+  const textoDe = (b: HTMLElement) => b.querySelector<HTMLElement>(":scope > .texto, :scope > .codigo-cuerpo > .texto");
   const tipoDe = (b: HTMLElement) => b.dataset.tipo as Tipo;
+  const editableAttr = () => (editable ? "plaintext-only" : "false");
 
   function leer(b: HTMLElement): Bloque {
-    return { tipo: tipoDe(b), texto: textoDe(b)?.textContent ?? "", hecho: b.querySelector<HTMLInputElement>(".casilla")?.checked };
+    const tipo = tipoDe(b);
+    if (tipo === "tabla")
+      return { tipo, texto: "", filas: [...b.querySelectorAll("tr")].map((tr) => [...tr.querySelectorAll<HTMLElement>(".celda")].map((c) => c.textContent ?? "")) };
+    return {
+      tipo,
+      texto: textoDe(b)?.textContent ?? "",
+      hecho: b.querySelector<HTMLInputElement>(".casilla")?.checked,
+      variante: b.dataset.variante as Variante | undefined,
+      lenguaje: b.querySelector<HTMLInputElement>(".lenguaje")?.value.trim(),
+    };
   }
 
+  // ---- Propiedades ----
+  function leerProps(): Propiedades {
+    return [...propsEl.querySelectorAll<HTMLInputElement>("input[data-clave]")]
+      .map((i) => [i.dataset.clave!, i.value.trim()] as [string, string])
+      .filter(([k, v]) => v || clavesOriginales.has(k)); // las vacías nuevas no ensucian el archivo
+  }
+
+  function pintarProps(props: Propiedades | null) {
+    clavesOriginales = new Set((props ?? []).map(([k]) => k));
+    const valores = new Map(props ?? []);
+    const claves = [...PROPS_BASE, ...(props ?? []).map(([k]) => k).filter((k) => !PROPS_BASE.includes(k))];
+    propsEl.replaceChildren(...claves.map((k) => {
+      const fila = document.createElement("label");
+      fila.className = "propiedad";
+      const nombre = document.createElement("span");
+      nombre.textContent = ETIQUETA_PROP[k] ?? k;
+      const input = document.createElement("input");
+      input.className = "campo-prop";
+      input.dataset.clave = k;
+      input.type = k === "fecha" && (!valores.get(k) || /^\d{4}-\d{2}-\d{2}$/.test(valores.get(k)!)) ? "date" : "text";
+      input.value = valores.get(k) ?? "";
+      input.placeholder = k === "tags" ? "rust, examen…" : "Vacío";
+      input.disabled = !editable || !!crudo;
+      if (crudo) input.title = "Propiedades avanzadas: edítalas en la Bóveda (texto) para no perder datos.";
+      fila.append(nombre, input);
+      return fila;
+    }));
+  }
+  propsEl.addEventListener("input", () => sincronizar());
+
   function sincronizar() {
-    fuente.value = serializar(bloques().map(leer));
+    fuente.value = unir(leerProps(), serializar(bloques().map(leer)), crudo);
     fuente.dispatchEvent(new Event("input")); // dispara el autoguardado
+  }
+
+  // ---- Creación de bloques ----
+  function crearTexto(texto: string, placeholder: string) {
+    const t = document.createElement("div");
+    t.className = "texto";
+    t.contentEditable = editableAttr();
+    t.dataset.placeholder = placeholder;
+    t.textContent = texto;
+    return t;
+  }
+
+  function boton(texto: string, clase: string, accion: () => void) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = clase;
+    b.textContent = texto;
+    b.disabled = !editable;
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", accion);
+    return b;
   }
 
   function crear(b: Bloque): HTMLElement {
     const el = document.createElement("div");
     el.className = "bloque";
     el.dataset.tipo = b.tipo;
-    if (b.tipo === "divisor") {
-      el.tabIndex = 0;
-      el.append(document.createElement("hr"));
-      return el;
+    switch (b.tipo) {
+      case "divisor":
+        el.tabIndex = 0;
+        el.append(document.createElement("hr"));
+        return el;
+      case "tarea": {
+        const c = document.createElement("input");
+        c.type = "checkbox";
+        c.className = "casilla";
+        c.checked = !!b.hecho;
+        c.disabled = !editable;
+        c.setAttribute("aria-label", "Marcar tarea");
+        el.classList.toggle("hecho", c.checked);
+        el.append(c);
+        break;
+      }
+      case "callout": {
+        el.dataset.variante = b.variante ?? "NOTE";
+        const etiqueta = boton(b.variante === "WARN" ? "AVISO" : "NOTA", "callout-etiqueta", () => {
+          el.dataset.variante = el.dataset.variante === "WARN" ? "NOTE" : "WARN";
+          etiqueta.textContent = el.dataset.variante === "WARN" ? "AVISO" : "NOTA";
+          sincronizar();
+        });
+        etiqueta.title = "Cambiar entre nota y aviso";
+        el.append(etiqueta);
+        break;
+      }
+      case "codigo": {
+        const cuerpo = document.createElement("div");
+        cuerpo.className = "codigo-cuerpo";
+        const lang = document.createElement("input");
+        lang.className = "lenguaje";
+        lang.placeholder = "lenguaje";
+        lang.value = b.lenguaje ?? "";
+        lang.disabled = !editable;
+        lang.setAttribute("aria-label", "Lenguaje del código");
+        lang.addEventListener("input", (e) => (e.stopPropagation(), sincronizar()));
+        cuerpo.append(lang, crearTexto(b.texto, PLACEHOLDER.codigo!));
+        el.append(cuerpo);
+        return el;
+      }
+      case "tabla":
+        pintarTabla(el, b.filas?.length ? b.filas : [["Columna 1", "Columna 2"], ["", ""]]);
+        return el;
     }
-    if (b.tipo === "tarea") {
-      const c = document.createElement("input");
-      c.type = "checkbox";
-      c.className = "casilla";
-      c.checked = !!b.hecho;
-      c.disabled = !editable;
-      c.setAttribute("aria-label", "Marcar tarea");
-      el.classList.toggle("hecho", c.checked);
-      el.append(c);
-    }
-    const t = document.createElement("div");
-    t.className = "texto";
-    t.contentEditable = editable ? "plaintext-only" : "false";
-    t.dataset.placeholder = PLACEHOLDER[b.tipo] ?? "Escribe '/' para ver los bloques";
-    t.textContent = b.texto;
-    el.append(t);
+    el.append(crearTexto(b.texto, PLACEHOLDER[b.tipo] ?? "Escribe '/' para ver los bloques"));
     return el;
+  }
+
+  function pintarTabla(el: HTMLElement, filas: string[][]) {
+    const tabla = document.createElement("table");
+    filas.forEach((f, i) => {
+      const tr = document.createElement("tr");
+      for (const valor of f) {
+        const c = document.createElement(i === 0 ? "th" : "td");
+        const celda = crearTexto(valor, "");
+        celda.classList.add("celda");
+        c.append(celda);
+        tr.append(c);
+      }
+      tabla.append(tr);
+    });
+    const cambiar = (fn: (f: string[][]) => string[][]) => () => {
+      pintarTabla(el, fn(leer(el).filas!));
+      sincronizar();
+    };
+    const acciones = document.createElement("div");
+    acciones.className = "tabla-acciones";
+    acciones.append(
+      boton("+ FILA", "boton boton-chico", cambiar((f) => [...f, f[0].map(() => "")])),
+      boton("+ COLUMNA", "boton boton-chico", cambiar((f) => f.map((r, i) => [...r, i ? "" : `Columna ${r.length + 1}`]))),
+      boton("− FILA", "boton boton-chico", cambiar((f) => (f.length > 2 ? f.slice(0, -1) : f))),
+      boton("− COLUMNA", "boton boton-chico", cambiar((f) => (f[0].length > 1 ? f.map((r) => r.slice(0, -1)) : f))),
+    );
+    el.replaceChildren(tabla, acciones);
   }
 
   function caret(t: HTMLElement): number {
@@ -74,9 +197,7 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
     return r.toString().length;
   }
 
-  function enfocar(b: HTMLElement, pos: number | "fin" = "fin") {
-    const t = textoDe(b);
-    if (!t) return b.focus();
+  function enfocarTexto(t: HTMLElement, pos: number | "fin") {
     t.focus();
     const n = t.firstChild ?? t;
     const len = t.textContent?.length ?? 0;
@@ -88,16 +209,30 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
     getSelection()?.addRange(r);
   }
 
-  function convertir(b: HTMLElement, tipo: Tipo, texto = textoDe(b)?.textContent ?? ""): HTMLElement {
-    const nuevo = crear({ tipo, texto });
+  function enfocar(b: HTMLElement, pos: number | "fin" = "fin") {
+    const t = textoDe(b) ?? b.querySelector<HTMLElement>(".celda");
+    return t ? enfocarTexto(t, pos) : b.focus();
+  }
+
+  function convertir(b: HTMLElement, opcion: Opcion, texto = textoDe(b)?.textContent ?? ""): HTMLElement {
+    const tipo: Tipo = opcion === "aviso" ? "callout" : opcion;
+    const nuevo = crear({ tipo, texto, variante: opcion === "aviso" ? "WARN" : "NOTE" });
     b.replaceWith(nuevo);
-    if (tipo === "divisor") {
+    if (tipo === "divisor" || tipo === "tabla") {
       const p = crear({ tipo: "p", texto: "" });
       nuevo.after(p);
-      enfocar(p);
+      if (tipo === "divisor") enfocar(p);
+      else enfocar(nuevo);
     } else enfocar(nuevo);
     sincronizar();
     return nuevo;
+  }
+
+  function salirA(b: HTMLElement) {
+    const p = crear({ tipo: "p", texto: "" });
+    b.after(p);
+    enfocar(p, 0);
+    sincronizar();
   }
 
   // ---- Menú "/" ----
@@ -110,7 +245,7 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
     const ops = opcionesMenu();
     if (!ops.length) return cerrarMenu();
     menuIndice = Math.min(menuIndice, ops.length - 1);
-    menu.replaceChildren(...ops.map(([tipo, nombre, desc], i) => {
+    menu.replaceChildren(...ops.map(([opcion, nombre, desc], i) => {
       const o = document.createElement("button");
       o.type = "button";
       o.className = "opcion" + (i === menuIndice ? " activa" : "");
@@ -122,7 +257,7 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
       d.textContent = desc;
       o.append(n, d);
       o.addEventListener("mousedown", (e) => e.preventDefault());
-      o.addEventListener("click", () => elegir(tipo));
+      o.addEventListener("click", () => elegir(opcion));
       return o;
     }));
     menu.style.top = `${menuBloque!.offsetTop + menuBloque!.offsetHeight + 4}px`;
@@ -141,10 +276,10 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
     menuBloque = null;
   }
 
-  function elegir(tipo: Tipo) {
+  function elegir(opcion: Opcion) {
     const b = menuBloque;
     cerrarMenu();
-    if (b) convertir(b, tipo, "");
+    if (b) convertir(b, opcion, "");
   }
 
   // ---- Eventos ----
@@ -152,6 +287,7 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
     const t = (e.target as HTMLElement).closest<HTMLElement>(".texto");
     const b = t?.closest<HTMLElement>(".bloque");
     if (!t || !b) return;
+    if (t.classList.contains("celda") || tipoDe(b) === "codigo") return sincronizar();
     const texto = t.textContent ?? "";
     if (texto.startsWith("/")) {
       if (menuBloque !== b) abrirMenu(b);
@@ -171,7 +307,7 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
 
   raiz.addEventListener("keydown", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>(".bloque");
-    if (!b || !editable) return;
+    if (!b || !editable || (e.target as HTMLElement).classList.contains("lenguaje")) return;
     if (menuBloque) {
       const n = opcionesMenu().length;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -185,10 +321,44 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
       }
       if (e.key === "Escape") return cerrarMenu();
     }
+    const tipo = tipoDe(b);
+
+    // Tabla: Enter baja a la celda de abajo (o crea fila); sin saltos dentro de una celda.
+    const celda = (e.target as HTMLElement).closest<HTMLElement>(".celda");
+    if (celda && e.key === "Enter") {
+      e.preventDefault();
+      const td = celda.parentElement as HTMLTableCellElement;
+      const tr = td.parentElement as HTMLTableRowElement;
+      let abajo = tr.nextElementSibling as HTMLTableRowElement | null;
+      if (!abajo) {
+        pintarTabla(b, [...leer(b).filas!, [...tr.children].map(() => "")]);
+        sincronizar();
+        abajo = b.querySelectorAll("tr")[tr.rowIndex + 1] as HTMLTableRowElement;
+      }
+      return enfocarTexto(abajo.children[td.cellIndex].querySelector<HTMLElement>(".celda")!, "fin");
+    }
+    if (celda) return;
+
+    // Código: Enter es salto de línea; Ctrl+Enter o Esc salen del bloque; Tab sangra.
+    if (tipo === "codigo") {
+      if ((e.key === "Enter" && (e.ctrlKey || e.metaKey)) || e.key === "Escape") {
+        e.preventDefault();
+        return salirA(b);
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        document.execCommand("insertText", false, "  ");
+      }
+      if (e.key === "Backspace" && !textoDe(b)?.textContent) {
+        e.preventDefault();
+        convertir(b, "p", "");
+      }
+      return;
+    }
+
     const t = textoDe(b);
     const pos = t ? caret(t) : 0;
     const texto = t?.textContent ?? "";
-    const tipo = tipoDe(b);
 
     if (e.key === "Enter") {
       e.preventDefault(); // también Shift+Enter: un bloque nunca contiene saltos de línea
@@ -211,8 +381,11 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
         const sig = (b.nextElementSibling ?? previo) as HTMLElement | null;
         b.remove();
         if (sig) enfocar(sig, 0);
-      } else if (previo!.dataset.tipo === "divisor") previo!.remove();
-      else {
+      } else if (!textoDe(previo!) || previo!.dataset.tipo === "codigo") {
+        if (!texto) b.remove(); // párrafo vacío tras una tabla/código/divisor: se borra
+        else if (previo!.dataset.tipo === "divisor") previo!.remove();
+        enfocar(previo!, "fin");
+      } else {
         const tp = textoDe(previo!)!;
         const largo = tp.textContent?.length ?? 0;
         tp.textContent = (tp.textContent ?? "") + texto;
@@ -221,22 +394,22 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
       }
       return sincronizar();
     }
-    if (e.key === "ArrowUp" && pos === 0 && b.previousElementSibling) {
+    if (e.key === "ArrowUp" && pos === 0 && b.previousElementSibling?.classList.contains("bloque")) {
       e.preventDefault();
       enfocar(b.previousElementSibling as HTMLElement);
     }
-    if (e.key === "ArrowDown" && pos === texto.length && b.nextElementSibling) {
+    if (e.key === "ArrowDown" && pos === texto.length && b.nextElementSibling?.classList.contains("bloque")) {
       e.preventDefault();
       enfocar(b.nextElementSibling as HTMLElement, 0);
     }
   });
 
-  // Pegar varias líneas crea un bloque por línea (texto plano).
+  // Pegar varias líneas fuera de código/tabla crea bloques (texto plano).
   raiz.addEventListener("paste", (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>(".texto");
     const b = t?.closest<HTMLElement>(".bloque");
     const pegado = e.clipboardData?.getData("text/plain") ?? "";
-    if (!t || !b || !pegado.includes("\n")) return;
+    if (!t || !b || !pegado.includes("\n") || t.classList.contains("celda") || tipoDe(b) === "codigo") return;
     e.preventDefault();
     const pos = caret(t);
     const texto = t.textContent ?? "";
@@ -271,15 +444,20 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement) {
   });
 
   return {
-    /** Vuelve a pintar los bloques desde el Markdown del textarea. */
+    /** Vuelve a pintar propiedades y bloques desde el Markdown del textarea. */
     cargar() {
       cerrarMenu();
-      raiz.replaceChildren(...parsear(fuente.value).map(crear), menu);
+      const s = separar(fuente.value);
+      crudo = s.crudo;
+      pintarProps(s.props);
+      const { cuerpo } = s;
+      raiz.replaceChildren(...parsear(cuerpo).map(crear), menu);
     },
     fijarEditable(si: boolean) {
       editable = si;
       raiz.querySelectorAll<HTMLElement>(".texto").forEach((t) => (t.contentEditable = si ? "plaintext-only" : "false"));
-      raiz.querySelectorAll<HTMLInputElement>(".casilla").forEach((c) => (c.disabled = !si));
+      raiz.querySelectorAll<HTMLInputElement | HTMLButtonElement>(".casilla, .lenguaje, button").forEach((c) => (c.disabled = !si));
+      propsEl.querySelectorAll<HTMLInputElement>("input").forEach((i) => (i.disabled = !si || !!crudo));
       if (!si) cerrarMenu();
     },
   };

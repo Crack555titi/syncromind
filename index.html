@@ -11,12 +11,15 @@
     <header class="barra">
       <span class="marca"><svg class="marca-logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>SYNCROMIND</span>
       <span class="barra-derecha">
-        <span class="estado"><span class="punto" aria-hidden="true"></span>LOCAL · SIN CONEXIÓN</span>
         <a class="ajustes-enlace" href="#ajustes" aria-label="Ajustes de IA" title="Ajustes de IA">
           <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
         </a>
       </span>
     </header>
+    <div id="actualizacion" class="actualizacion" hidden role="status" aria-live="polite">
+      <span id="actualizacion-texto"></span>
+      <div class="descanso-barra"><div id="actualizacion-relleno" class="descanso-relleno"></div></div>
+    </div>
 
     <main id="dashboard" class="dashboard" aria-labelledby="resumen-titulo">
       <h2 id="resumen-titulo" class="seccion seccion-grande">RESUMEN</h2>
@@ -88,7 +91,7 @@
     <section id="vista-boveda" class="boveda" hidden>
       <aside class="arbol-panel">
         <span class="panel-titulo">BÓVEDA</span>
-        <input id="buscar-nota" class="campo buscador" type="search" placeholder="Buscar nota…" aria-label="Buscar nota" />
+        <input id="buscar-nota" class="campo buscador" type="search" placeholder='Buscar: palabra #tag "frase" dias:7' aria-label="Buscar notas: palabras, #etiquetas, &quot;frase exacta&quot; y dias:N" />
         <form id="nueva-nota" class="nueva-nota">
           <input id="nueva-ruta" placeholder="carpeta/nota" aria-label="Nueva nota (carpeta/nota)" maxlength="200" required />
           <button type="submit" aria-label="Crear nota">+</button>
@@ -106,6 +109,11 @@
         </div>
         <p id="hash" class="hash" hidden></p>
         <p id="error" class="error" role="alert" hidden></p>
+        <div id="version-banner" class="version-banner" hidden>
+          <span id="version-texto"></span>
+          <button id="version-restaurar" class="boton boton-chico" type="button">RESTAURAR</button>
+          <button id="version-volver" class="boton boton-chico" type="button">VOLVER</button>
+        </div>
         <div class="hoja">
           <h1 id="titulo-inline" class="titulo-inline"></h1>
           <textarea id="editor" spellcheck="false" disabled aria-label="Editor Markdown"></textarea>
@@ -127,8 +135,20 @@
         </div>
       </div>
       <aside class="enlaces-panel">
+        <span class="panel-titulo">GRAFO LOCAL</span>
+        <svg id="grafo" class="grafo" role="img" aria-label="Grafo local de la nota"></svg>
+        <span class="panel-titulo">ENLACES SALIENTES</span>
+        <div id="salientes" class="enlaces"></div>
         <span class="panel-titulo">ENLACES ENTRANTES</span>
         <div id="enlaces" class="enlaces"></div>
+        <span class="panel-titulo">MENCIONES SIN ENLAZAR</span>
+        <div id="menciones" class="enlaces"></div>
+        <span class="panel-titulo">ETIQUETAS</span>
+        <div id="etiquetas" class="etiquetas"></div>
+        <details id="versiones-panel" class="versiones-panel">
+          <summary class="panel-titulo">VERSIONES ANTERIORES</summary>
+          <div id="versiones" class="enlaces"></div>
+        </details>
       </aside>
     </section>
 
@@ -139,6 +159,9 @@
           <input id="nueva-pagina-ruta" placeholder="Nueva página…" aria-label="Nombre de la nueva página" maxlength="200" required />
           <button type="submit" aria-label="Crear página">+</button>
         </form>
+        <select id="plantilla" class="campo" aria-label="Plantilla para la nueva página">
+          <option value="">Página vacía</option>
+        </select>
         <nav id="paginas" class="paginas" aria-label="Páginas"></nav>
       </aside>
 
@@ -146,6 +169,7 @@
         <div class="pagina">
           <div id="pagina-ruta" class="pagina-ruta"></div>
           <h1 id="pagina-titulo" class="pagina-titulo">Sin página</h1>
+          <div id="propiedades" class="propiedades" aria-label="Propiedades de la página"></div>
           <p id="pagina-vacia" class="modulo-desc pagina-vacia">Elige una página a la izquierda o crea una nueva. Escribe «/» para elegir el tipo de bloque.</p>
           <div id="bloques" class="bloques" aria-label="Contenido de la página"></div>
           <textarea id="estudio-editor" hidden disabled aria-hidden="true"></textarea>
@@ -189,6 +213,33 @@
         <label class="minutos">OBJETIVO <input id="ej-objetivo" class="campo" type="number" min="1" step="any" required aria-label="Tonelaje objetivo en kg" /> KG</label>
         <button class="boton" type="submit">AÑADIR</button>
       </form>
+      <div class="gim-barra">
+        <label class="minutos">DESCANSO
+          <select id="descanso-seg" class="campo" aria-label="Segundos de descanso entre series">
+            <option value="60">60 s</option><option value="90" selected>90 s</option><option value="120">120 s</option><option value="180">180 s</option>
+          </select>
+        </label>
+        <label class="minutos">RUTINA
+          <select id="rutina-sel" class="campo" aria-label="Rutina del día"><option value="">Todos los ejercicios</option></select>
+        </label>
+        <button id="rutina-nueva" class="boton boton-chico" type="button">GUARDAR RUTINA</button>
+        <button id="rutina-borrar" class="boton boton-chico" type="button" hidden>BORRAR RUTINA</button>
+      </div>
+      <form id="rutina-form" class="ejercicio rutina-form" hidden>
+        <span class="ej-nombre">NUEVA RUTINA</span>
+        <input id="rutina-nombre" class="campo" placeholder="Torso, Pierna, Full Body…" maxlength="60" required aria-label="Nombre de la rutina" />
+        <div id="rutina-ejercicios" class="rutina-ejercicios"></div>
+        <div class="controles">
+          <button class="boton" type="submit">GUARDAR</button>
+          <button id="rutina-cancelar" class="boton boton-chico" type="button">CANCELAR</button>
+        </div>
+      </form>
+      <div id="descanso" class="descanso" hidden role="timer" aria-live="polite">
+        <span class="descanso-titulo">DESCANSO</span>
+        <span id="descanso-tiempo" class="descanso-tiempo">01:30</span>
+        <div class="descanso-barra"><div id="descanso-relleno" class="descanso-relleno"></div></div>
+        <button id="descanso-saltar" class="boton boton-chico" type="button">SALTAR</button>
+      </div>
       <p id="gim-msg" class="modulo-desc" role="status"></p>
       <article class="ejercicio coach">
         <div class="ej-cabecera">
@@ -206,7 +257,8 @@
       <template id="tpl-ejercicio">
         <li class="ejercicio">
           <div class="ej-cabecera">
-            <span class="ej-nombre"></span>
+            <button class="ej-nombre ej-toggle" type="button" aria-expanded="false" title="Ver historial y récords"></button>
+            <span class="pr" hidden title="Nuevo récord personal">PR</span>
             <span class="ej-enfoque"></span>
             <span class="ej-cifras"></span>
           </div>
@@ -218,9 +270,18 @@
             <label class="minutos"><input name="series" class="campo" type="number" min="1" max="50" required aria-label="Series" /> SERIES</label>
             <label class="minutos"><input name="reps" class="campo" type="number" min="1" max="100" required aria-label="Repeticiones" /> REPS</label>
             <label class="minutos"><input name="peso" class="campo" type="number" min="0" max="1000" step="any" required aria-label="Peso en kg" /> KG</label>
+            <label class="minutos">
+              <select name="tipo" class="campo campo-esfuerzo" aria-label="Escala de esfuerzo"><option value="rir">RIR</option><option value="rpe">RPE</option></select>
+              <input name="esfuerzo" class="campo" type="number" min="0" max="10" step="0.5" placeholder="—" aria-label="Esfuerzo (opcional)" />
+            </label>
             <button class="boton" type="submit">REGISTRAR</button>
             <button class="boton boton-critico ej-subir" type="button" hidden>SUBIR OBJETIVO</button>
           </form>
+          <div class="ej-detalle" hidden>
+            <svg class="evolucion" viewBox="0 0 300 60" role="img"></svg>
+            <p class="ej-prs"></p>
+            <ol class="ej-historial"></ol>
+          </div>
         </li>
       </template>
     </section>
@@ -245,6 +306,15 @@
         </form>
         <label class="minutos">MODELO <input id="aj-modelo-gemini" class="campo campo-ancho" maxlength="80" /></label>
         <label id="aj-respaldo-fila" class="aj-check"><input id="aj-respaldo" type="checkbox" /> Usar Gemini solo si Ollama no responde. El texto de la nota o de la bitácora se enviará a Google.</label>
+      </article>
+      <article id="aj-mcp-bloque" class="ejercicio">
+        <span class="ej-nombre">IA EXTERNA · MCP (SOLO LECTURA)</span>
+        <p class="aj-estado">Deja que Claude Desktop, Claude Code u otro cliente MCP busque y lea tus notas. Funciona solo en esta PC, sin abrir puertos, y nunca puede escribir. Si la IA es de la nube, el texto de las notas que lea sale de tu equipo. Durante el bloqueo del Pomodoro no puede leer nada.</p>
+        <label class="aj-check"><input id="aj-mcp" type="checkbox" /> Permitir que IAs externas lean la Bóveda</label>
+        <label class="minutos">EXCLUIR CARPETAS <input id="aj-mcp-excluir" class="campo campo-ancho" placeholder="Diario, Personal" maxlength="400" aria-label="Carpetas que nunca se comparten, separadas por comas" /></label>
+        <p class="aj-estado">Configuración para tu cliente MCP (por ejemplo, claude_desktop_config.json):</p>
+        <pre id="aj-mcp-config" class="mcp-config"></pre>
+        <div class="controles"><button id="aj-mcp-copiar" class="boton boton-chico" type="button">COPIAR CONFIGURACIÓN</button></div>
       </article>
       <div class="controles"><button id="aj-guardar" class="boton" type="button">GUARDAR AJUSTES</button></div>
       <p id="aj-msg" class="modulo-desc" role="status"></p>

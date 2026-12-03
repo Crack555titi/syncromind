@@ -12,7 +12,12 @@ export function enlacesInternos(md: string) {
     `<a class="enlace-interno" data-nota="${escapar(destino.trim())}">${escapar((alias ?? destino).trim())}</a>`);
 }
 
+/** `> [!NOTE] texto` / `> [!WARN] texto` → callout (mismo formato que el Anotador). */
+const callouts = (md: string) =>
+  md.replace(/^> ?\[!(\w+)\] ?(.*)$/gm, (_, v: string, t: string) =>
+    `<div class="callout" data-variante="${/^(WARN|WARNING|CAUTION|DANGER)$/i.test(v) ? "WARN" : "NOTE"}">${escapar(t)}</div>`);
+
 export function renderizar(md: string): string {
-  const html = marked.parse(enlacesInternos(md), { async: false, gfm: true });
+  const html = marked.parse(enlacesInternos(callouts(md)), { async: false, gfm: true });
   return DOMPurify.sanitize(html, { FORBID_TAGS: ["style", "form", "iframe"], FORBID_ATTR: ["style"] });
 }

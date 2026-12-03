@@ -2,15 +2,30 @@ mod boveda;
 mod estudio;
 mod gimnasio;
 mod ia;
+mod indice;
+pub mod mcp;
+mod plantillas;
 mod secreto;
 
-use boveda::{Boveda, Nota};
+use boveda::{Boveda, Conexiones, Nota, Version};
 use estudio::{Estudio, Verificacion, Vista};
-use gimnasio::{Bitacora, Gimnasio};
+use gimnasio::{Bitacora, Gimnasio, Serie};
 use ia::Ia;
 use tauri::{Manager, State};
 
+/// Carpeta de datos de la app (para la marca de bloqueo que lee el servidor MCP).
+struct Datos(std::path::PathBuf);
+
 const BLOQUEADA: &str = "Bóveda bloqueada: resuelve el micro-reto en Estudio.";
+
+/// Durante el bloqueo del Pomodoro no se lee ni se escribe la Bóveda.
+fn libre(e: &Estudio) -> Result<(), String> {
+    if e.bloqueado() {
+        Err(BLOQUEADA.into())
+    } else {
+        Ok(())
+    }
+}
 
 #[tauri::command]
 fn listar_notas(b: State<Boveda>) -> Vec<String> {
@@ -38,25 +53,89 @@ fn guardar_nota(
     b.guardar(&ruta, &contenido)
 }
 
+/// Crea una nota vacía o, con `plantilla`, desde `_plantillas/<plantilla>` (`fecha` = fecha local AAAA-MM-DD).
 #[tauri::command]
-fn crear_nota(b: State<Boveda>, e: State<Estudio>, ruta: String) -> Result<String, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
-    }
-    b.crear(&ruta)
-}
-
-#[tauri::command]
-fn enlaces_entrantes(
+fn crear_nota(
     b: State<Boveda>,
     e: State<Estudio>,
     ruta: String,
-) -> Result<Vec<String>, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
+    plantilla: Option<String>,
+    fecha: Option<String>,
+) -> Result<String, String> {
+    libre(&e)?;
+    match plantilla {
+        Some(p) => {
+            let titulo = indice::nombre(&ruta).to_string();
+            let texto = plantillas::instanciar(&b, &p, &titulo, fecha.as_deref().unwrap_or(""))?;
+            b.crear_con(&ruta, &texto)
+        }
+        None => b.crear(&ruta),
     }
+}
+
+#[tauri::command]
+fn listar_plantillas(b: State<Boveda>, e: State<Estudio>) -> Result<Vec<String>, String> {
+    libre(&e)?;
+    plantillas::listar(&b)
+}
+
+#[tauri::command]
+fn conexiones(b: State<Boveda>, e: State<Estudio>, ruta: String) -> Result<Conexiones, String> {
+    libre(&e)?;
+    b.conexiones(&ruta)
+}
+
+#[tauri::command]
+fn etiquetas(b: State<Boveda>, e: State<Estudio>) -> Result<Vec<(String, usize)>, String> {
+    libre(&e)?;
+    Ok(b.etiquetas())
+}
+
+/// Búsqueda avanzada: `#tag`, `"frase exacta"`, `dias:N` y palabras.
+#[tauri::command]
+fn buscar_notas(
+    b: State<Boveda>,
+    e: State<Estudio>,
+    consulta: String,
+) -> Result<Vec<String>, String> {
+    libre(&e)?;
+    if consulta.len() > 500 {
+        return Err("Consulta demasiado larga.".into());
+    }
+    Ok(b.buscar(&consulta))
+}
+
+#[tauri::command]
+fn historial_nota(
+    b: State<Boveda>,
+    e: State<Estudio>,
+    ruta: String,
+) -> Result<Vec<Version>, String> {
+    libre(&e)?;
     boveda::validar(&ruta)?;
-    Ok(b.enlaces_entrantes(&ruta))
+    Ok(b.historial(&ruta))
+}
+
+#[tauri::command]
+fn leer_version(
+    b: State<Boveda>,
+    e: State<Estudio>,
+    ruta: String,
+    id: u64,
+) -> Result<String, String> {
+    libre(&e)?;
+    b.leer_version(&ruta, id)
+}
+
+#[tauri::command]
+fn restaurar_version(
+    b: State<Boveda>,
+    e: State<Estudio>,
+    ruta: String,
+    id: u64,
+) -> Result<String, String> {
+    libre(&e)?;
+    b.restaurar(&ruta, id)
 }
 
 #[tauri::command]
@@ -65,13 +144,34 @@ fn estado_estudio(e: State<Estudio>) -> Vista {
 }
 
 #[tauri::command]
-fn iniciar_estudio(e: State<Estudio>, nota: Option<String>, minutos: u64) -> Result<Vista, String> {
-    e.iniciar(nota, minutos)
+fn iniciar_estudio(
+    e: State<Estudio>,
+    d: State<Datos>,
+    nota: Option<String>,
+    minutos: u64,
+) -> Result<Vista, String> {
+    let v = e.iniciar(nota, minutos)?;
+    let fin = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_millis() as u64)
+        + minutos * 60_000;
+    mcp::marcar_bloqueo(&d.0, fin); // las IAs externas tampoco leen la Bóveda durante el bloqueo
+    Ok(v)
 }
 
 #[tauri::command]
-fn cancelar_estudio(e: State<Estudio>) -> Result<Vista, String> {
-    e.cancelar()
+fn cancelar_estudio(e: State<Estudio>, d: State<Datos>) -> Result<Vista, String> {
+    let v = e.cancelar()?;
+    mcp::quitar_bloqueo(&d.0);
+    Ok(v)
+}
+
+/// Ruta de este ejecutable, para la configuración del cliente MCP (`<ruta> --mcp`).
+#[tauri::command]
+fn mcp_comando() -> Result<String, String> {
+    std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| e.to_string())
 }
 
 /// Al bloquearse, intenta convertir la cuenta aritmética en una pregunta de repaso sobre la nota estudiada.
@@ -106,6 +206,7 @@ async fn resolver_reto(
     b: State<'_, Boveda>,
     e: State<'_, Estudio>,
     ia: State<'_, Ia>,
+    d: State<'_, Datos>,
     codigo: String,
     etiqueta: String,
 ) -> Result<String, String> {
@@ -136,6 +237,7 @@ async fn resolver_reto(
         }
     };
     let sesion = e.cerrar(id)?;
+    mcp::quitar_bloqueo(&d.0);
     let ruta = format!("Sesiones/Estudio {etiqueta}");
     b.guardar(&ruta, &sesion.registro())?;
     Ok(ruta)
@@ -159,16 +261,38 @@ async fn ia_nota(
     ia.completar(&b, &s, &u, false).await
 }
 
-/// Coach personal: consejo de entrenamiento a partir de la bitácora del Gimnasio.
+/// Coach personal: bitácora de los últimos 14 días, récords y notas con #entrenamiento.
 #[tauri::command]
 async fn ia_coach(
     b: State<'_, Boveda>,
     g: State<'_, Gimnasio>,
     ia: State<'_, Ia>,
     pregunta: Option<String>,
+    hoy: String,
 ) -> Result<String, String> {
-    let bitacora = g.resumen(&b)?;
-    let (s, u) = ia::prompt_coach(&bitacora, pregunta.as_deref());
+    let mut contexto = g.resumen(&b, &hoy)?;
+    let notas: Vec<String> = b
+        .buscar("#entrenamiento")
+        .into_iter()
+        .take(3)
+        .filter_map(|r| {
+            let t = b
+                .leer(&r)
+                .ok()?
+                .contenido()
+                .chars()
+                .take(1500)
+                .collect::<String>();
+            Some(format!("### {r}\n{t}"))
+        })
+        .collect();
+    if !notas.is_empty() {
+        contexto.push_str(&format!(
+            "\n\nNotas del usuario etiquetadas #entrenamiento:\n{}",
+            notas.join("\n\n")
+        ));
+    }
+    let (s, u) = ia::prompt_coach(&contexto, pregunta.as_deref());
     ia.completar(&b, &s, &u, false).await
 }
 
@@ -229,32 +353,58 @@ fn gimnasio_objetivo(
 
 /// `fecha` (AAAA-MM-DD) es la fecha local de la interfaz; Rust valida su formato.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 fn gimnasio_registrar(
     b: State<Boveda>,
     e: State<Estudio>,
     g: State<Gimnasio>,
     nombre: String,
-    series: u32,
-    reps: u32,
-    peso: f64,
+    serie: Serie,
     fecha: String,
 ) -> Result<Bitacora, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
-    }
-    g.registrar(&b, &nombre, series, reps, peso, &fecha)
+    libre(&e)?;
+    g.registrar(&b, &nombre, serie, &fecha)
+}
+
+#[tauri::command]
+fn gimnasio_guardar_rutina(
+    b: State<Boveda>,
+    e: State<Estudio>,
+    g: State<Gimnasio>,
+    nombre: String,
+    ejercicios: Vec<String>,
+) -> Result<Bitacora, String> {
+    libre(&e)?;
+    g.guardar_rutina(&b, &nombre, ejercicios)
+}
+
+#[tauri::command]
+fn gimnasio_borrar_rutina(
+    b: State<Boveda>,
+    e: State<Estudio>,
+    g: State<Gimnasio>,
+    nombre: String,
+) -> Result<Bitacora, String> {
+    libre(&e)?;
+    g.borrar_rutina(&b, &nombre)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Actualización automática desde syncromind-releases (firmada); en móvil la gestionan las tiendas.
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+    builder
         .manage(Estudio::default())
         .manage(Gimnasio::default())
         .manage(Ia::default())
         .setup(|app| {
             let datos = app.path().app_data_dir()?;
             secreto::iniciar(datos.clone());
+            mcp::quitar_bloqueo(&datos); // el bloqueo vive en memoria: al arrancar no hay ninguno
+            app.manage(Datos(datos.clone()));
             let dir = datos.join("boveda");
             std::fs::create_dir_all(&dir)?;
             let clave = boveda::clave_del_llavero(&dir)?;
@@ -266,7 +416,13 @@ pub fn run() {
             leer_nota,
             guardar_nota,
             crear_nota,
-            enlaces_entrantes,
+            listar_plantillas,
+            conexiones,
+            etiquetas,
+            buscar_notas,
+            historial_nota,
+            leer_version,
+            restaurar_version,
             estado_estudio,
             iniciar_estudio,
             cancelar_estudio,
@@ -276,12 +432,15 @@ pub fn run() {
             gimnasio_crear,
             gimnasio_objetivo,
             gimnasio_registrar,
+            gimnasio_guardar_rutina,
+            gimnasio_borrar_rutina,
             ia_nota,
             ia_coach,
             ia_estado,
             ia_configurar,
             ia_guardar_clave,
-            ia_borrar_clave
+            ia_borrar_clave,
+            mcp_comando
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar SyncroMind");
