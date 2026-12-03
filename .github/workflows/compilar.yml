@@ -89,7 +89,8 @@ jobs:
     steps:
       - name: Sin cuenta de Apple Developer
         if: env.APPLE_DEVELOPMENT_TEAM == ''
-        run: echo "::notice::iOS omitido: falta el secreto APPLE_DEVELOPMENT_TEAM (cuenta de Apple Developer)."
+        run: |
+          echo "::notice::iOS omitido - falta el secreto APPLE_DEVELOPMENT_TEAM (cuenta de Apple Developer)."
       - uses: actions/checkout@v4
         if: env.APPLE_DEVELOPMENT_TEAM != ''
       - uses: actions/setup-node@v4
