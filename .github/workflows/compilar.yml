@@ -99,8 +99,10 @@ jobs:
             export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/syncromind.jks"
             npx tauri android build --apk --target aarch64
           else
-            echo "::warning::Falta la clave de Android: se compila el APK de depuración."
-            npx tauri android build --debug --apk
+            # Sin la clave en GitHub el APK firmado se compila en la PC al publicar (scripts/publicar.mjs).
+            # Aquí solo se comprueba que compile, en debug y para arm64 (lo más rápido).
+            echo "::notice::Sin clave de Android en GitHub: solo se comprueba que compile."
+            npx tauri android build --debug --apk --target aarch64
           fi
       - uses: actions/upload-artifact@v4
         with:

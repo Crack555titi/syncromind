@@ -2,10 +2,11 @@
 // que consulta la actualización automática. El código nunca sale del repo privado.
 // Uso: node scripts/publicar.mjs <run-id de "Compilar"> [notas]
 // Requiere `gh` con sesión iniciada. Lee la versión de src-tauri/tauri.conf.json.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+// El APK de Android se compila y firma AQUÍ, con la clave de %USERPROFILE%\.android-release (nunca sale de la PC).
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { join, basename } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 
 const PRIVADO = "Crack555titi/syncromind";
 const PUBLICO = "Crack555titi/syncromind-releases";
@@ -56,10 +57,41 @@ const nWin = poner(win, `SyncroMind_${version}_x64-setup.exe`);
 const nMsi = poner(msi, `SyncroMind_${version}_x64.msi`);
 const nMac = poner(mac, `SyncroMind_${version}_universal.app.tar.gz`);
 const nLin = poner(lin, `SyncroMind_${version}_amd64.AppImage`);
-for (const [re, n] of [[/\.dmg$/, `SyncroMind_${version}_universal.dmg`], [/\.deb$/, `SyncroMind_${version}_amd64.deb`], [/\.rpm$/, `SyncroMind_${version}.x86_64.rpm`], [/\.apk$/, `SyncroMind_${version}_android.apk`]]) {
+for (const [re, n] of [[/\.dmg$/, `SyncroMind_${version}_universal.dmg`], [/\.deb$/, `SyncroMind_${version}_amd64.deb`], [/\.rpm$/, `SyncroMind_${version}.x86_64.rpm`]]) {
   const f = todos.find((p) => re.test(basename(p)));
   if (f) poner(f, n);
 }
+
+/** APK de release (arm64, ~7 MB) firmado con la clave local; null si no hay clave en esta PC. */
+function apkLocal() {
+  const claves = join(homedir(), ".android-release");
+  if (!existsSync(join(claves, "syncromind.jks"))) return null;
+  const sdk = process.env.ANDROID_HOME ?? join(process.env.LOCALAPPDATA ?? "", "Android", "Sdk");
+  const ndk = process.env.NDK_HOME ?? join(sdk, "ndk", readdirSync(join(sdk, "ndk")).sort().pop());
+  const jdkBase = "C:\\Program Files\\Microsoft";
+  const java = process.env.JAVA_HOME ?? (existsSync(jdkBase) ? join(jdkBase, readdirSync(jdkBase).filter((d) => d.startsWith("jdk-17")).sort().pop() ?? "") : undefined);
+  console.log("Compilando el APK de Android firmado en esta PC…");
+  const r = spawnSync("npx tauri android build --apk --target aarch64", {
+    cwd: raiz,
+    shell: true,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      ANDROID_HOME: sdk,
+      NDK_HOME: ndk,
+      ...(java ? { JAVA_HOME: java } : {}),
+      PATH: `${join(homedir(), ".cargo", "bin")}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`,
+      ANDROID_KEYSTORE_PATH: join(claves, "syncromind.jks"),
+      ANDROID_KEYSTORE_PASSWORD: readFileSync(join(claves, "contraseña.txt"), "utf8").trim(),
+    },
+  });
+  const apk = join(raiz, "src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk");
+  if (r.status !== 0 || !existsSync(apk)) throw new Error("Falló la compilación del APK de Android.");
+  return apk;
+}
+const apk = apkLocal() ?? todos.find((p) => /\.apk$/.test(basename(p)));
+if (apk) poner(apk, `SyncroMind_${version}_android.apk`);
+else console.warn("Sin APK de Android en esta publicación.");
 
 const latest = {
   version,
