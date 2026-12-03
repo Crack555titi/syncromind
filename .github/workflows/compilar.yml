@@ -86,8 +86,22 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
       - run: npm ci
-      # APK firmado con la clave de depuración: se instala directamente en el teléfono.
-      - run: npx tauri android build --debug --apk
+      # Con la clave de release (secretos ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD): APK optimizado
+      # y firmado solo para arm64 (casi todos los teléfonos), unas 10 veces más chico.
+      # Sin la clave: APK de depuración (grande, pero instalable).
+      - shell: bash
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/syncromind.jks"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/syncromind.jks"
+            npx tauri android build --apk --target aarch64
+          else
+            echo "::warning::Falta la clave de Android: se compila el APK de depuración."
+            npx tauri android build --debug --apk
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: syncromind-android
