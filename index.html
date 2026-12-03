@@ -13,30 +13,75 @@
       <span class="estado"><span class="punto" aria-hidden="true"></span>LOCAL · SIN CONEXIÓN</span>
     </header>
 
-    <main id="dashboard" class="dashboard" aria-labelledby="centro-titulo">
-      <h2 id="centro-titulo" class="seccion">CENTRO</h2>
-      <nav class="reticula">
-        <a class="modulo" href="#boveda">
-          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-          <span class="modulo-nombre">BÓVEDA</span>
-          <span class="modulo-desc">Conocimiento cifrado en Markdown</span>
+    <main id="dashboard" class="dashboard" aria-labelledby="resumen-titulo">
+      <h2 id="resumen-titulo" class="seccion seccion-grande">RESUMEN</h2>
+
+      <article class="tarjeta grafico">
+        <div class="grafico-cabecera">
+          <span>TONELAJE · 7 DÍAS</span>
+          <span id="ton-total" class="grafico-valor">0</span>
+        </div>
+        <svg id="grafico" viewBox="0 0 640 220" role="img" aria-label="Tonelaje levantado en los últimos 7 días">
+          <defs>
+            <linearGradient id="relleno-grafico" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#4D76A1" stop-opacity="0.45" />
+              <stop offset="1" stop-color="#4D76A1" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <g id="grafico-ejes"></g>
+          <path id="grafico-area" fill="url(#relleno-grafico)" />
+          <path id="grafico-linea" class="grafico-linea" />
+          <g id="grafico-puntos"></g>
+        </svg>
+      </article>
+
+      <div class="mosaico">
+        <a class="baldosa baldosa-llena" href="#estudio">
+          <span class="baldosa-titulo">SESIONES DE ESTUDIO</span>
+          <span class="baldosa-valor"><span id="m-sesiones">0</span><small>7 días</small></span>
         </a>
-        <a class="modulo" href="#estudio">
-          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4"/></svg>
-          <span class="modulo-nombre">ESTUDIO</span>
-          <span class="modulo-desc">Enfoque Pomodoro con bloqueo activo</span>
+        <a class="baldosa" href="#gimnasio">
+          <span class="baldosa-titulo">SOBRECARGA</span>
+          <span class="anillo-caja">
+            <svg class="anillo" viewBox="0 0 48 48" aria-hidden="true">
+              <circle class="pista" cx="24" cy="24" r="20" />
+              <circle id="m-anillo" class="arco" cx="24" cy="24" r="20" />
+            </svg>
+            <span id="m-pct" class="anillo-texto">0%</span>
+          </span>
+          <span id="m-estrella" class="estrella" hidden aria-label="Objetivo superado">★</span>
         </a>
-        <a class="modulo" href="#gimnasio">
-          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>
-          <span class="modulo-nombre">GIMNASIO</span>
-          <span class="modulo-desc">Bitácora de sobrecarga progresiva</span>
+        <a class="baldosa" href="#boveda">
+          <span class="baldosa-titulo">BÓVEDA</span>
+          <span class="escudo-caja">
+            <svg class="escudo" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 40 10v12c0 10-7 18-16 22C15 40 8 32 8 22V10Z" /></svg>
+            <span class="escudo-texto">AES-256</span>
+          </span>
+        </a>
+      </div>
+
+      <h2 class="seccion seccion-grande">MÓDULOS</h2>
+      <nav class="metricas" aria-label="Estado de los módulos">
+        <a class="metrica" href="#boveda">
+          <span class="metrica-nombre">BÓVEDA</span>
+          <span id="m-notas" class="metrica-valor">0 notas</span>
+          <span class="punto" aria-hidden="true"></span>
+        </a>
+        <a class="metrica" href="#estudio">
+          <span id="m-estudio-barra" class="metrica-relleno"></span>
+          <span class="metrica-nombre">ESTUDIO</span>
+          <span id="m-estudio" class="metrica-valor">inactivo</span>
+        </a>
+        <a class="metrica" href="#gimnasio">
+          <span id="m-gim-barra" class="metrica-relleno"></span>
+          <span class="metrica-nombre">GIMNASIO</span>
+          <span id="m-gim" class="metrica-valor">0/0 objetivos</span>
         </a>
       </nav>
     </main>
 
     <section id="vista-boveda" class="boveda" hidden>
       <aside class="arbol-panel tarjeta">
-        <a class="volver" href="#">← CENTRO</a>
         <h2 class="seccion">BÓVEDA</h2>
         <form id="nueva-nota" class="nueva-nota">
           <input id="nueva-ruta" placeholder="carpeta/nota" aria-label="Nueva nota (carpeta/nota)" maxlength="200" required />
@@ -61,8 +106,7 @@
     <section id="vista-estudio" class="estudio" hidden>
       <div class="estudio-nota tarjeta">
         <div class="editor-cabecera">
-          <a class="volver" href="#">← CENTRO</a>
-          <select id="estudio-select" aria-label="Nota activa"></select>
+            <select id="estudio-select" aria-label="Nota activa"></select>
         </div>
         <textarea id="estudio-editor" spellcheck="false" disabled aria-label="Nota activa (Markdown)"></textarea>
       </div>
@@ -93,7 +137,6 @@
     </section>
 
     <section id="vista-gimnasio" class="gimnasio" hidden>
-      <a class="volver" href="#">← CENTRO</a>
       <h2 class="seccion">GIMNASIO</h2>
       <form id="nuevo-ejercicio" class="controles nuevo-ejercicio">
         <input id="ej-nombre" class="campo" placeholder="Ejercicio" aria-label="Nombre del ejercicio" maxlength="60" required />
@@ -129,5 +172,19 @@
       </template>
     </section>
 
+    <nav class="barra-inferior" aria-label="Navegación principal">
+      <a href="#" data-modulo="">
+        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>INICIO
+      </a>
+      <a href="#boveda" data-modulo="boveda">
+        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>BÓVEDA
+      </a>
+      <a href="#estudio" data-modulo="estudio">
+        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4"/></svg>ESTUDIO
+      </a>
+      <a href="#gimnasio" data-modulo="gimnasio">
+        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>GIMNASIO
+      </a>
+    </nav>
   </body>
 </html>
