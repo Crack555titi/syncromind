@@ -175,7 +175,9 @@ struct EstadoSincro {
     servidor: bool,
     escuchando: bool,
     direccion: Option<String>,
+    /// Código de 6 dígitos vigente y segundos que le quedan (solo con «Vincular un dispositivo» abierto).
     codigo: Option<String>,
+    segundos: u64,
     par: Option<String>,
     ultima: Option<u64>,
     error: Option<String>,
@@ -189,19 +191,21 @@ fn sincro_estado(
 ) -> Result<EstadoSincro, String> {
     let c = sincro::leer_config(&b);
     #[cfg(desktop)]
-    let escuchando = app.state::<sincro::servidor::Servidor>().activo();
+    let (escuchando, vinculo) = (
+        app.state::<sincro::servidor::Servidor>().activo(),
+        app.state::<sincro::Vinculo>()
+            .codigo()
+            .filter(|_| c.servidor),
+    );
     #[cfg(not(desktop))]
-    let escuchando = false;
-    let codigo = if c.servidor {
-        secreto::leer(sincro::SECRETO_SERVIDOR)?.map(|s| sincro::codigo_de(&s))
-    } else {
-        None
-    };
+    let (escuchando, vinculo): (bool, Option<(String, u64)>) = (false, None);
+    let (codigo, segundos) = vinculo.map_or((None, 0), |(c, s)| (Some(c), s));
     Ok(EstadoSincro {
         servidor: c.servidor,
         escuchando,
-        direccion: sincro::ip_local().map(|ip| format!("{ip}:{}", sincro::PUERTO)),
+        direccion: sincro::ip_local().map(|ip| format!("{ip}:{}", sincro::puerto())),
         codigo,
+        segundos,
         par: c.par,
         ultima: c.ultima,
         error: c.error,
@@ -231,7 +235,14 @@ fn sincro_servidor(
     sincro::guardar_config(&b, &c)
 }
 
-/// Nuevo código: los dispositivos vinculados con el anterior dejan de poder sincronizar.
+/// Abre el vínculo durante 2 minutos: la PC muestra un código de 6 dígitos que cambia cada 30 s.
+#[cfg(desktop)]
+#[tauri::command]
+fn sincro_abrir_vinculo(v: State<sincro::Vinculo>) {
+    v.abrir();
+}
+
+/// Desvincula todos los dispositivos: cambia el secreto de sincronización de esta PC.
 #[tauri::command]
 fn sincro_nuevo_codigo() -> Result<(), String> {
     secreto::guardar(sincro::SECRETO_SERVIDOR, &sincro::nuevo_secreto())
@@ -281,7 +292,22 @@ async fn sincro_vincular(
     codigo: String,
 ) -> Result<sincro::Resumen, String> {
     let direccion = sincro::validar_direccion(&direccion)?;
-    let secreto = sincro::secreto_de(&codigo)?;
+    let url = format!("http://{direccion}/vincular");
+    let http = ia.http();
+    let secreto = sincro::vincular(&codigo, |cuerpo| async move {
+        let r = http
+            .post(&url)
+            .timeout(std::time::Duration::from_secs(20))
+            .body(cuerpo)
+            .send()
+            .await
+            .map_err(|_| "No se encontró la PC. ¿Está encendida, con SyncroMind abierto y en la misma WiFi?".to_string())?;
+        if r.status() == 403 {
+            return Err("La PC no acepta vínculos ahora: pulsa «VINCULAR UN DISPOSITIVO» en la PC (o espera el próximo código).".into());
+        }
+        r.bytes().await.map(|b| b.to_vec()).map_err(|e| e.to_string())
+    })
+    .await?;
     secreto::guardar(sincro::SECRETO_CLIENTE, &secreto)?;
     let mut c = sincro::leer_config(&b);
     c.par = Some(direccion);
@@ -538,7 +564,8 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .manage(sincro::servidor::Servidor::default());
+        .manage(sincro::servidor::Servidor::default())
+        .manage(sincro::Vinculo::default());
     builder
         .manage(Estudio::default())
         .manage(Gimnasio::default())
@@ -596,6 +623,8 @@ pub fn run() {
             sincro_estado,
             #[cfg(desktop)]
             sincro_servidor,
+            #[cfg(desktop)]
+            sincro_abrir_vinculo,
             sincro_nuevo_codigo,
             sincro_vincular,
             sincro_ahora,

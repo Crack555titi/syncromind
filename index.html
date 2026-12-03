@@ -313,18 +313,23 @@
         <div id="aj-sincro-pc">
           <label class="aj-check"><input id="aj-sincro-servidor" type="checkbox" /> Esta PC recibe sincronizaciones de mis dispositivos</label>
           <div id="aj-sincro-datos" class="sincro-datos" hidden>
-            <p class="aj-estado">En el celular abre Ajustes → «Vincular con una PC» y escribe:</p>
             <p class="sincro-dato">DIRECCIÓN <strong id="aj-sincro-dir"></strong></p>
-            <p class="sincro-dato">CÓDIGO <strong id="aj-sincro-codigo"></strong></p>
+            <div class="controles"><button id="aj-sincro-vincular" class="boton" type="button">VINCULAR UN DISPOSITIVO</button></div>
+            <div id="aj-sincro-codigo-caja" class="sincro-codigo-caja" hidden>
+              <p class="aj-estado">En el celular abre Ajustes → «Vincular con una PC», escribe la dirección y este código:</p>
+              <strong id="aj-sincro-codigo" class="sincro-codigo" aria-live="polite"></strong>
+              <div class="descanso-barra"><div id="aj-sincro-cuenta" class="descanso-relleno"></div></div>
+              <p id="aj-sincro-segundos" class="aj-estado"></p>
+            </div>
             <p class="aj-estado">Windows puede pedir permiso de firewall la primera vez: permite el acceso en redes privadas.</p>
-            <div class="controles"><button id="aj-sincro-nuevo" class="boton boton-chico" type="button">NUEVO CÓDIGO</button></div>
+            <div class="controles"><button id="aj-sincro-nuevo" class="boton boton-chico" type="button">DESVINCULAR TODOS LOS DISPOSITIVOS</button></div>
           </div>
         </div>
         <div id="aj-sincro-cliente">
           <span class="panel-titulo">VINCULAR CON UNA PC</span>
           <form id="aj-sincro-form" class="controles sincro-form">
             <input id="aj-sincro-direccion" class="campo" placeholder="192.168.1.20:47823" maxlength="110" aria-label="Dirección de la PC" required />
-            <input id="aj-sincro-clave" class="campo" placeholder="XXXX-XXXX-XXXX-…" maxlength="40" autocomplete="off" aria-label="Código de vínculo de la PC" required />
+            <input id="aj-sincro-clave" class="campo campo-codigo" placeholder="000000" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" aria-label="Código de 6 dígitos que muestra la PC" required />
             <button class="boton" type="submit">VINCULAR</button>
           </form>
           <div id="aj-sincro-vinculado" hidden>

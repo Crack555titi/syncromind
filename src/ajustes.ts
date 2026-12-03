@@ -110,6 +110,8 @@ function hace(ms: number) {
   return Math.abs(min) < 60 ? relativo.format(min, "minute") : relativo.format(Math.round(min / 60), "hour");
 }
 
+let refrescoCodigo: number | undefined;
+
 async function pintarSincro() {
   try {
     const e = await invoke<EstadoSincro>("sincro_estado");
@@ -117,7 +119,14 @@ async function pintarSincro() {
     $<HTMLInputElement>("aj-sincro-servidor").checked = e.servidor;
     $("aj-sincro-datos").hidden = !e.servidor;
     $("aj-sincro-dir").textContent = e.escuchando ? e.direccion ?? "(sin red)" : "no se pudo abrir el puerto";
-    $("aj-sincro-codigo").textContent = e.codigo ?? "";
+    // Código de 6 dígitos: solo mientras el vínculo está abierto; cambia cada 30 s.
+    $("aj-sincro-codigo-caja").hidden = !e.codigo;
+    $("aj-sincro-vincular").hidden = !!e.codigo;
+    $("aj-sincro-codigo").textContent = e.codigo ? `${e.codigo.slice(0, 3)} ${e.codigo.slice(3)}` : "";
+    $("aj-sincro-cuenta").style.width = `${(e.segundos / 30) * 100}%`;
+    $("aj-sincro-segundos").textContent = e.codigo ? `Cambia en ${e.segundos} s` : "";
+    clearTimeout(refrescoCodigo);
+    if (e.codigo && !$("vista-ajustes").hidden) refrescoCodigo = window.setTimeout(pintarSincro, 1000);
     $("aj-sincro-form").hidden = !!e.par;
     $("aj-sincro-vinculado").hidden = !e.par;
     $("aj-sincro-estado").textContent = e.par
@@ -136,8 +145,16 @@ $<HTMLInputElement>("aj-sincro-servidor").addEventListener("change", async (ev) 
   }
   pintarSincro();
 });
+$("aj-sincro-vincular").addEventListener("click", async () => {
+  try {
+    await invoke("sincro_abrir_vinculo");
+  } catch (e) {
+    mostrar(e);
+  }
+  pintarSincro();
+});
 $("aj-sincro-nuevo").addEventListener("click", async () => {
-  if (!confirm("¿Generar un código nuevo? Los dispositivos vinculados tendrán que volver a vincularse.")) return;
+  if (!confirm("¿Desvincular todos los dispositivos? Tendrán que volver a vincularse con un código nuevo.")) return;
   try {
     await invoke("sincro_nuevo_codigo");
   } catch (e) {

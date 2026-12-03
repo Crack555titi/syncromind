@@ -28,6 +28,7 @@ const app = spawn(`npx tauri dev --config "${config.replace(/"/g, '\\"')}"`, {
     ...process.env,
     PATH: `${join(homedir(), ".cargo", "bin")};${process.env.PATH}`,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PUERTO}`,
+    SYNCROMIND_PUERTO: "47999", // no choca con una SyncroMind instalada que esté recibiendo en 47823
   },
   stdio: "ignore",
 });
@@ -519,26 +520,36 @@ await paso("Pomodoro: respuesta correcta desbloquea y registra la sesión", asyn
   return r;
 });
 
-await paso("Sincronización WiFi: la PC recibe, un dispositivo se vincula y un código falso se rechaza", async () => {
+await paso("Sincronización WiFi: código de 6 dígitos que cambia cada 30 s, vínculo y código falso", async () => {
   const r = await js(`
     $.clic(".ajustes-enlace");
     await $.esperar(() => $.visible("#aj-sincro"), 5000, "sección de sincronización");
     const t = $.q("#aj-sincro-servidor"); t.checked = true; t.dispatchEvent(new Event("change"));
-    await $.esperar(() => /^[A-Z2-7]{4}-/.test($.texto("#aj-sincro-codigo")) && $.texto("#aj-sincro-dir").includes(":47823"), 8000, "código y dirección");
-    const codigo = $.texto("#aj-sincro-codigo");
-    $.escribir("#aj-sincro-direccion", "127.0.0.1:47823"); $.escribir("#aj-sincro-clave", codigo); $.enviar("#aj-sincro-form");
-    await $.esperar(() => $.texto("#aj-msg").startsWith("Vinculado"), 20000, "vinculado");
+    await $.esperar(() => $.visible("#aj-sincro-vincular") && $.texto("#aj-sincro-dir").includes(":47999"), 8000, "recepción activa");
+    // Sin abrir el vínculo, la PC no acepta códigos.
+    $.escribir("#aj-sincro-direccion", "127.0.0.1:47999"); $.escribir("#aj-sincro-clave", "123456"); $.enviar("#aj-sincro-form");
+    await $.esperar(() => $.texto("#aj-msg").includes("no acepta vínculos"), 20000, "vínculo cerrado");
+    $.clic("#aj-sincro-desvincular");
+    await $.esperar(() => $.visible("#aj-sincro-form"), 5000, "formulario");
+    $.clic("#aj-sincro-vincular");
+    // Que queden al menos 5 s del código para no cruzar el cambio de 30 s.
+    await $.esperar(() => /^\\d{3} \\d{3}$/.test($.texto("#aj-sincro-codigo")) && /Cambia en ([5-9]|[1-3]\\d) s/.test($.texto("#aj-sincro-segundos")), 35000, "código de 6 dígitos");
+    const codigo = $.texto("#aj-sincro-codigo").replace(" ", "");
+    const malo = String((Number(codigo) + 1) % 1000000).padStart(6, "0");
+    $.escribir("#aj-sincro-clave", malo); $.enviar("#aj-sincro-form");
+    await $.esperar(() => $.texto("#aj-msg").includes("incorrecto"), 20000, "código falso rechazado");
+    $.clic("#aj-sincro-desvincular");
+    await $.esperar(() => $.visible("#aj-sincro-form"), 5000, "formulario");
+    await $.esperar(() => /Cambia en ([5-9]|[1-3]\\d) s/.test($.texto("#aj-sincro-segundos")), 35000, "margen del código");
+    const vigente = $.texto("#aj-sincro-codigo").replace(" ", "");
+    $.escribir("#aj-sincro-clave", vigente); $.enviar("#aj-sincro-form");
+    await $.esperar(() => $.texto("#aj-msg").startsWith("Vinculado"), 20000, "vinculado con el código vigente");
     $.clic("#aj-sincro-ahora");
     await $.esperar(() => $.texto("#aj-msg").startsWith("Listo"), 20000, "sincronizar ahora");
     const estado = $.texto("#aj-sincro-estado");
-    window.confirm = () => true;
-    $.clic("#aj-sincro-desvincular");
-    await $.esperar(() => $.visible("#aj-sincro-form"), 5000, "desvinculado");
-    $.escribir("#aj-sincro-direccion", "127.0.0.1:47823"); $.escribir("#aj-sincro-clave", "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AA"); $.enviar("#aj-sincro-form");
-    await $.esperar(() => $.texto("#aj-msg").includes("rechazó"), 20000, "código falso rechazado");
     $.clic("#aj-sincro-desvincular");
     const t2 = $.q("#aj-sincro-servidor"); t2.checked = false; t2.dispatchEvent(new Event("change"));
-    return estado.replace(/ · .*hace/, " · hace").slice(0, 90);`);
+    return "código " + vigente.slice(0, 3) + "··· · falso rechazado · " + estado.slice(0, 60);`);
   await captura("sincronizacion");
   return r;
 });

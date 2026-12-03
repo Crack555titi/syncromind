@@ -8,6 +8,7 @@ export interface EstadoSincro {
   escuchando: boolean;
   direccion: string | null;
   codigo: string | null;
+  segundos: number;
   par: string | null;
   ultima: number | null;
   error: string | null;

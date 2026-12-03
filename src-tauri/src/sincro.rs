@@ -1,7 +1,9 @@
 //! Sincronización por WiFi (red local), sin servidores ni internet.
-//! La PC escucha en la red de casa; el celular (u otra PC) se vincula una vez con un código y sincroniza solo.
-//! Todo el tráfico va cifrado con AES-256-GCM usando una clave derivada del código de vínculo:
-//! quien no tenga el código no puede leer ni escribir nada. Cada dispositivo guarda sus notas con su propia clave.
+//! La PC escucha en la red de casa; el celular (u otra PC) se vincula una vez con un código de 6 dígitos que
+//! la PC muestra y que cambia cada 30 s. El vínculo usa SPAKE2: el código nunca viaja por la red y quien espíe
+//! la WiFi no puede adivinarlo probando combinaciones después. Al vincular, el celular recibe un secreto largo
+//! con el que se cifra (AES-256-GCM) todo el tráfico: sin él no se puede leer ni escribir nada.
+//! Cada dispositivo guarda sus notas con su propia clave.
 //! Conflictos: gana la versión más reciente y la otra queda en VERSIONES (snapshots). El Gimnasio se fusiona.
 
 use crate::boveda::{Boveda, Entrada};
@@ -11,9 +13,18 @@ use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use spake2::{Ed25519Group, Identity, Password, Spake2};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PUERTO: u16 = 47823;
+
+/// Puerto en el que escucha esta PC; `SYNCROMIND_PUERTO` lo cambia (pruebas con otra copia abierta).
+pub fn puerto() -> u16 {
+    std::env::var("SYNCROMIND_PUERTO")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(PUERTO)
+}
 const DATOS: &str = "sincro";
 pub const SECRETO_SERVIDOR: &str = "sincro-servidor";
 pub const SECRETO_CLIENTE: &str = "sincro-cliente";
@@ -27,52 +38,134 @@ fn ahora_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-// ---------- Código de vínculo (Base32 sin relleno, en grupos de 4) ----------
+// ---------- Vínculo: código de 6 dígitos cada 30 s + SPAKE2 ----------
 
-const B32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+pub const VENTANA_S: u64 = 30;
+/// La PC acepta vínculos solo durante este rato tras pulsar «Vincular un dispositivo».
+pub const VINCULO_ABIERTO_S: u64 = 120;
+/// Intentos por código: con 6 dígitos, adivinar por fuerza bruta en una sesión es ~1 entre 50.000.
+const MAX_INTENTOS: u32 = 5;
+const IDENTIDAD: &[u8] = b"syncromind-vinculo-v1";
 
-pub fn codigo_de(secreto: &[u8]) -> String {
-    let mut bits = 0u32;
-    let mut n = 0;
-    let mut s = String::new();
-    for &b in secreto {
-        bits = (bits << 8) | u32::from(b);
-        n += 8;
-        while n >= 5 {
-            n -= 5;
-            s.push(B32[((bits >> n) & 31) as usize] as char);
-        }
-    }
-    if n > 0 {
-        s.push(B32[((bits << (5 - n)) & 31) as usize] as char);
-    }
-    s.as_bytes()
-        .chunks(4)
-        .map(|c| std::str::from_utf8(c).unwrap())
-        .collect::<Vec<_>>()
-        .join("-")
+fn ventana(ms: u64) -> u64 {
+    ms / 1000 / VENTANA_S
 }
 
-pub fn secreto_de(codigo: &str) -> Result<Vec<u8>, String> {
-    let mut bits = 0u32;
-    let mut n = 0;
-    let mut out = Vec::new();
-    for c in codigo.chars().filter(|c| !matches!(c, '-' | ' ')) {
-        let v = B32
-            .iter()
-            .position(|&x| x as char == c.to_ascii_uppercase())
-            .ok_or("El código de vínculo no es válido.")?;
-        bits = (bits << 5) | v as u32;
-        n += 5;
-        if n >= 8 {
-            n -= 8;
-            out.push((bits >> n) as u8);
+/// Código de 6 dígitos de una ventana de 30 s (como las apps de autenticación, con semilla propia).
+pub fn codigo6(semilla: &[u8], ventana: u64) -> String {
+    let h = Sha256::new()
+        .chain_update(semilla)
+        .chain_update(ventana.to_be_bytes())
+        .finalize();
+    format!(
+        "{:06}",
+        u32::from_be_bytes([h[0], h[1], h[2], h[3]]) % 1_000_000
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+struct MsgVinculo {
+    mensaje: Vec<u8>,
+    #[serde(default)]
+    secreto: Option<Vec<u8>>,
+}
+
+/// Lado de la PC: semilla aleatoria solo en memoria, ventana de vínculo abierta y límite de intentos.
+pub struct Vinculo {
+    semilla: [u8; 32],
+    estado: std::sync::Mutex<(u64, u64, u32)>, // (abierto_hasta_ms, ventana, intentos en esa ventana)
+}
+
+impl Default for Vinculo {
+    fn default() -> Self {
+        let mut semilla = [0u8; 32];
+        OsRng.fill_bytes(&mut semilla);
+        Vinculo {
+            semilla,
+            estado: std::sync::Mutex::new((0, 0, 0)),
         }
     }
-    if out.len() != 16 {
-        return Err("El código de vínculo no es válido.".into());
+}
+
+impl Vinculo {
+    pub fn abrir(&self) {
+        self.estado.lock().unwrap_or_else(|p| p.into_inner()).0 =
+            ahora_ms() + VINCULO_ABIERTO_S * 1000;
     }
-    Ok(out)
+
+    /// (código vigente, segundos que le quedan) si el vínculo está abierto.
+    pub fn codigo(&self) -> Option<(String, u64)> {
+        let ahora = ahora_ms();
+        if ahora >= self.estado.lock().unwrap_or_else(|p| p.into_inner()).0 {
+            return None;
+        }
+        Some((
+            codigo6(&self.semilla, ventana(ahora)),
+            VENTANA_S - (ahora / 1000) % VENTANA_S,
+        ))
+    }
+
+    /// Intento de vínculo del celular. Si usó el código vigente, los dos llegan a la misma clave SPAKE2
+    /// y el secreto de sincronización viaja cifrado con ella; si no, el sobre es ilegible para él.
+    pub fn atender(&self, secreto_sync: &[u8], cuerpo: &[u8]) -> Option<Vec<u8>> {
+        let msg: MsgVinculo = serde_json::from_slice(cuerpo).ok()?;
+        let ahora = ahora_ms();
+        let v = ventana(ahora);
+        {
+            let mut e = self.estado.lock().unwrap_or_else(|p| p.into_inner());
+            if ahora >= e.0 {
+                return None; // vínculo cerrado
+            }
+            if e.1 != v {
+                *e = (e.0, v, 0);
+            }
+            if e.2 >= MAX_INTENTOS {
+                return None;
+            }
+            e.2 += 1;
+        }
+        let (estado, mio) = Spake2::<Ed25519Group>::start_symmetric(
+            &Password::new(codigo6(&self.semilla, v)),
+            &Identity::new(IDENTIDAD),
+        );
+        let clave = estado.finish(&msg.mensaje).ok()?;
+        let sobre = Canal::nuevo(&clave).sellar("vinculo", secreto_sync);
+        serde_json::to_vec(&MsgVinculo {
+            mensaje: mio,
+            secreto: Some(sobre),
+        })
+        .ok()
+    }
+}
+
+/// Lado del celular: devuelve el secreto de sincronización si el código era el vigente.
+pub async fn vincular<F, Fut>(codigo: &str, enviar: F) -> Result<Vec<u8>, String>
+where
+    F: FnOnce(Vec<u8>) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    let codigo: String = codigo.chars().filter(|c| !c.is_whitespace()).collect();
+    if codigo.len() != 6 || !codigo.chars().all(|c| c.is_ascii_digit()) {
+        return Err("El código tiene 6 dígitos.".into());
+    }
+    let (estado, mio) =
+        Spake2::<Ed25519Group>::start_symmetric(&Password::new(&codigo), &Identity::new(IDENTIDAD));
+    let cuerpo = serde_json::to_vec(&MsgVinculo {
+        mensaje: mio,
+        secreto: None,
+    })
+    .map_err(|e| e.to_string())?;
+    let r: MsgVinculo = serde_json::from_slice(&enviar(cuerpo).await?)
+        .map_err(|_| "Respuesta inesperada de la PC.".to_string())?;
+    let clave = estado
+        .finish(&r.mensaje)
+        .map_err(|_| "Respuesta inesperada de la PC.".to_string())?;
+    Canal::nuevo(&clave)
+        .abrir(
+            "vinculo",
+            &r.secreto.ok_or("Respuesta inesperada de la PC.")?,
+        )
+        .ok_or_else(|| "Código incorrecto o vencido. Escribe el que muestra la PC ahora.".into())
 }
 
 pub fn nuevo_secreto() -> Vec<u8> {
@@ -387,32 +480,36 @@ pub mod servidor {
         pub fn arrancar(&self, app: AppHandle) -> Result<(), String> {
             self.detener();
             let srv = Arc::new(
-                tiny_http::Server::http(("0.0.0.0", PUERTO))
-                    .map_err(|e| format!("No se pudo abrir el puerto {PUERTO}: {e}"))?,
+                tiny_http::Server::http(("0.0.0.0", puerto()))
+                    .map_err(|e| format!("No se pudo abrir el puerto {}: {e}", puerto()))?,
             );
             *self.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(srv.clone());
-            escuchar(srv, move |cuerpo| {
+            escuchar(srv, move |ruta, cuerpo| {
                 let secreto = crate::secreto::leer(SECRETO_SERVIDOR).ok().flatten()?;
-                atender(
-                    &app.state::<Boveda>(),
-                    &app.state::<Gimnasio>(),
-                    &secreto,
-                    cuerpo,
-                )
+                match ruta {
+                    "/sincro" => atender(
+                        &app.state::<Boveda>(),
+                        &app.state::<Gimnasio>(),
+                        &secreto,
+                        cuerpo,
+                    ),
+                    "/vincular" => app.state::<Vinculo>().atender(&secreto, cuerpo),
+                    _ => None,
+                }
             });
             Ok(())
         }
     }
 
-    /// Bucle HTTP: solo `POST /sincro`; lo que `manejar` no autoriza recibe 403.
+    /// Bucle HTTP: solo `POST`; lo que `manejar` no autoriza (o no conoce) recibe 403.
     pub fn escuchar(
         srv: Arc<tiny_http::Server>,
-        manejar: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + 'static,
+        manejar: impl Fn(&str, &[u8]) -> Option<Vec<u8>> + Send + 'static,
     ) {
         std::thread::spawn(move || {
             for mut req in srv.incoming_requests() {
                 let respuesta = (|| {
-                    if *req.method() != tiny_http::Method::Post || req.url() != "/sincro" {
+                    if *req.method() != tiny_http::Method::Post {
                         return None;
                     }
                     let mut cuerpo = Vec::new();
@@ -420,7 +517,7 @@ pub mod servidor {
                         .take(MAX_CUERPO as u64)
                         .read_to_end(&mut cuerpo)
                         .ok()?;
-                    manejar(&cuerpo)
+                    manejar(req.url(), &cuerpo)
                 })();
                 let _ = match respuesta {
                     Some(r) => req.respond(tiny_http::Response::from_data(r)),
@@ -444,18 +541,69 @@ mod tests {
     }
 
     #[test]
-    fn codigo_ida_y_vuelta() {
-        let s = nuevo_secreto();
-        let c = codigo_de(&s);
-        assert_eq!(c.len(), 26 + 6, "26 caracteres en grupos de 4");
-        assert_eq!(secreto_de(&c).unwrap(), s);
+    fn codigo_de_6_digitos_cambia_cada_30s() {
+        let sem = [7u8; 32];
+        let c = codigo6(&sem, 100);
+        assert!(c.len() == 6 && c.chars().all(|x| x.is_ascii_digit()));
+        assert_eq!(codigo6(&sem, 100), c, "mismo código dentro de la ventana");
+        assert_ne!(codigo6(&sem, 101), c, "cambia en la ventana siguiente");
+        assert_ne!(codigo6(&[8u8; 32], 100), c, "otra PC, otro código");
+    }
+
+    #[tokio::test]
+    async fn vinculo_spake2() {
+        let pc = Vinculo::default();
+        let secreto = nuevo_secreto();
+        let atender = |c: Vec<u8>| {
+            let r = pc.atender(&secreto, &c).ok_or("403".to_string());
+            async move { r }
+        };
         assert_eq!(
-            secreto_de(&c.to_lowercase().replace('-', " ")).unwrap(),
-            s,
-            "tolera minúsculas y espacios"
+            vincular("123456", atender).await.unwrap_err(),
+            "403",
+            "cerrado hasta pulsar «Vincular»"
         );
-        assert!(secreto_de("ABCD-1234").is_err());
-        assert!(secreto_de(&c[..20]).is_err());
+        pc.abrir();
+        let (codigo, resta) = pc.codigo().unwrap();
+        assert!((1..=VENTANA_S).contains(&resta));
+        let atender = |c: Vec<u8>| {
+            let r = pc.atender(&secreto, &c).ok_or("403".to_string());
+            async move { r }
+        };
+        assert_eq!(
+            vincular(&codigo, atender).await.unwrap(),
+            secreto,
+            "código correcto → recibe el secreto"
+        );
+        let malo = format!("{:06}", (codigo.parse::<u32>().unwrap() + 1) % 1_000_000);
+        let atender = |c: Vec<u8>| {
+            let r = pc.atender(&secreto, &c).ok_or("403".to_string());
+            async move { r }
+        };
+        assert!(
+            vincular(&malo, atender)
+                .await
+                .unwrap_err()
+                .contains("incorrecto"),
+            "código equivocado no revela nada"
+        );
+        assert!(vincular("12a456", |_| async { Ok(vec![]) }).await.is_err());
+        // Límite de intentos por código (1 correcto + 1 malo ya usados en esta ventana).
+        let mut bloqueado = false;
+        for _ in 0..MAX_INTENTOS {
+            let atender = |c: Vec<u8>| {
+                let r = pc.atender(&secreto, &c).ok_or("403".to_string());
+                async move { r }
+            };
+            if vincular(&malo, atender).await.unwrap_err() == "403" {
+                bloqueado = true;
+                break;
+            }
+        }
+        assert!(
+            bloqueado,
+            "tras {MAX_INTENTOS} intentos por código, la PC deja de responder"
+        );
     }
 
     #[test]
@@ -528,7 +676,7 @@ mod tests {
             srv.server_addr().to_ip().unwrap().port()
         );
         let (pc2, s2) = (pc.clone(), secreto.clone());
-        servidor::escuchar(srv.clone(), move |c| atender(&pc2.0, &pc2.1, &s2, c));
+        servidor::escuchar(srv.clone(), move |_, c| atender(&pc2.0, &pc2.1, &s2, c));
 
         let http = reqwest::Client::new();
         let enviar = |cuerpo: Vec<u8>| {
