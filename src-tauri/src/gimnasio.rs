@@ -30,7 +30,7 @@ struct Ejercicio {
     registros: Vec<Registro>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct Registro {
     fecha: String,
     #[serde(flatten)]
@@ -38,7 +38,7 @@ struct Registro {
 }
 
 /// Lo que se registra de un ejercicio: volumen y, opcional, el esfuerzo (RIR 0-5 o RPE 6-10).
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Serie {
     series: u32,
     reps: u32,
@@ -243,6 +243,41 @@ impl Gimnasio {
 }
 
 impl Gimnasio {
+    /// Une la bitácora de otro dispositivo con la local: ejercicios por nombre, registros sin repetir
+    /// (ordenados por fecha), objetivo = el mayor, rutinas que falten. Es idempotente.
+    pub fn fusionar(&self, b: &Boveda, otra: Bitacora) -> Result<Bitacora, String> {
+        self.modificar(b, |bit| {
+            for e in otra.ejercicios {
+                match bit
+                    .ejercicios
+                    .iter_mut()
+                    .find(|x| x.nombre.eq_ignore_ascii_case(&e.nombre))
+                {
+                    Some(local) => {
+                        for r in e.registros {
+                            if !local.registros.contains(&r) {
+                                local.registros.push(r);
+                            }
+                        }
+                        local.registros.sort_by(|a, b| a.fecha.cmp(&b.fecha));
+                        local.objetivo = local.objetivo.max(e.objetivo);
+                    }
+                    None => bit.ejercicios.push(e),
+                }
+            }
+            for r in otra.rutinas {
+                if !bit
+                    .rutinas
+                    .iter()
+                    .any(|x| x.nombre.eq_ignore_ascii_case(&r.nombre))
+                {
+                    bit.rutinas.push(r);
+                }
+            }
+            Ok(())
+        })
+    }
+
     /// Guarda (o reemplaza) una rutina con ejercicios existentes.
     pub fn guardar_rutina(
         &self,

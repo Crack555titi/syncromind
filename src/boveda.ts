@@ -395,6 +395,11 @@ $("ia-form").addEventListener("submit", (e) => {
   preguntarIa("preguntar");
 });
 
+window.addEventListener("syncromind:sincronizado", (e) => {
+  const ruta = ed.ruta;
+  if (ruta && !ed.sucio && (e as CustomEvent<{ recibidas: string[] }>).detail.recibidas.includes(ruta)) abrir(ruta);
+});
+
 export function montarBoveda() {
   refrescarArbol();
   if (ed.ruta) pintarConexiones(ed.ruta);

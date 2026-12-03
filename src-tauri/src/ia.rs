@@ -98,6 +98,11 @@ pub fn leer_config(b: &Boveda) -> Result<Config, String> {
 }
 
 impl Ia {
+    /// Cliente HTTP compartido (también lo usa la sincronización).
+    pub fn http(&self) -> reqwest::Client {
+        self.http.clone()
+    }
+
     pub fn config(&self, b: &Boveda) -> Result<Config, String> {
         let mut g = self.config.lock().unwrap_or_else(|p| p.into_inner());
         if g.is_none() {

@@ -226,6 +226,11 @@ reto.addEventListener("submit", async (e) => {
   }
 });
 
+window.addEventListener("syncromind:sincronizado", (e) => {
+  const ruta = ed.ruta;
+  if (ruta && !ed.sucio && !bloqueado && (e as CustomEvent<{ recibidas: string[] }>).detail.recibidas.includes(ruta)) abrirPagina(ruta);
+});
+
 export async function montarEstudio() {
   try {
     const v = await invoke<Vista>("estado_estudio");

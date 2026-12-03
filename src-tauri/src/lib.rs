@@ -6,6 +6,7 @@ mod indice;
 pub mod mcp;
 mod plantillas;
 mod secreto;
+mod sincro;
 
 use boveda::{Boveda, Conexiones, Nota, Version};
 use estudio::{Estudio, Verificacion, Vista};
@@ -164,6 +165,147 @@ fn cancelar_estudio(e: State<Estudio>, d: State<Datos>) -> Result<Vista, String>
     let v = e.cancelar()?;
     mcp::quitar_bloqueo(&d.0);
     Ok(v)
+}
+
+// ---------- Sincronización por WiFi ----------
+
+#[derive(serde::Serialize)]
+struct EstadoSincro {
+    /// Esta PC recibe (solo escritorio).
+    servidor: bool,
+    escuchando: bool,
+    direccion: Option<String>,
+    codigo: Option<String>,
+    par: Option<String>,
+    ultima: Option<u64>,
+    error: Option<String>,
+    movil: bool,
+}
+
+#[tauri::command]
+fn sincro_estado(
+    b: State<Boveda>,
+    #[allow(unused)] app: tauri::AppHandle,
+) -> Result<EstadoSincro, String> {
+    let c = sincro::leer_config(&b);
+    #[cfg(desktop)]
+    let escuchando = app.state::<sincro::servidor::Servidor>().activo();
+    #[cfg(not(desktop))]
+    let escuchando = false;
+    let codigo = if c.servidor {
+        secreto::leer(sincro::SECRETO_SERVIDOR)?.map(|s| sincro::codigo_de(&s))
+    } else {
+        None
+    };
+    Ok(EstadoSincro {
+        servidor: c.servidor,
+        escuchando,
+        direccion: sincro::ip_local().map(|ip| format!("{ip}:{}", sincro::PUERTO)),
+        codigo,
+        par: c.par,
+        ultima: c.ultima,
+        error: c.error,
+        movil: cfg!(any(target_os = "android", target_os = "ios")),
+    })
+}
+
+/// Activa o apaga la recepción en esta PC (crea el código de vínculo la primera vez).
+#[cfg(desktop)]
+#[tauri::command]
+fn sincro_servidor(
+    b: State<Boveda>,
+    srv: State<sincro::servidor::Servidor>,
+    app: tauri::AppHandle,
+    activar: bool,
+) -> Result<(), String> {
+    let mut c = sincro::leer_config(&b);
+    if activar {
+        if secreto::leer(sincro::SECRETO_SERVIDOR)?.is_none() {
+            secreto::guardar(sincro::SECRETO_SERVIDOR, &sincro::nuevo_secreto())?;
+        }
+        srv.arrancar(app)?;
+    } else {
+        srv.detener();
+    }
+    c.servidor = activar;
+    sincro::guardar_config(&b, &c)
+}
+
+/// Nuevo código: los dispositivos vinculados con el anterior dejan de poder sincronizar.
+#[tauri::command]
+fn sincro_nuevo_codigo() -> Result<(), String> {
+    secreto::guardar(sincro::SECRETO_SERVIDOR, &sincro::nuevo_secreto())
+}
+
+async fn sincro_correr(b: &Boveda, g: &Gimnasio, ia: &Ia) -> Result<sincro::Resumen, String> {
+    let mut c = sincro::leer_config(b);
+    let par = c
+        .par
+        .clone()
+        .ok_or("Este dispositivo no está vinculado con ninguna PC.")?;
+    let secreto = secreto::leer(sincro::SECRETO_CLIENTE)?
+        .ok_or("Falta el código de vínculo: vuelve a vincular.")?;
+    let url = format!("http://{par}/sincro");
+    let http = ia.http();
+    let resultado = sincro::sincronizar(b, g, &secreto, |cuerpo| {
+        let peticion = http.post(&url).timeout(std::time::Duration::from_secs(20)).body(cuerpo).send();
+        let par = par.clone();
+        async move {
+            let r = peticion.await.map_err(|_| format!("No se encontró la PC en {par}. ¿Está encendida, con SyncroMind abierto y en la misma WiFi?"))?;
+            if r.status() == 403 {
+                return Err("La PC rechazó el código de vínculo. Vuelve a vincular con el código actual.".into());
+            }
+            r.bytes().await.map(|b| b.to_vec()).map_err(|e| e.to_string())
+        }
+    })
+    .await;
+    c.error = resultado.as_ref().err().cloned();
+    if resultado.is_ok() {
+        c.ultima = Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+        );
+    }
+    sincro::guardar_config(b, &c)?;
+    resultado
+}
+
+/// Vincula este dispositivo con una PC y sincroniza por primera vez.
+#[tauri::command]
+async fn sincro_vincular(
+    b: State<'_, Boveda>,
+    g: State<'_, Gimnasio>,
+    ia: State<'_, Ia>,
+    direccion: String,
+    codigo: String,
+) -> Result<sincro::Resumen, String> {
+    let direccion = sincro::validar_direccion(&direccion)?;
+    let secreto = sincro::secreto_de(&codigo)?;
+    secreto::guardar(sincro::SECRETO_CLIENTE, &secreto)?;
+    let mut c = sincro::leer_config(&b);
+    c.par = Some(direccion);
+    sincro::guardar_config(&b, &c)?;
+    sincro_correr(&b, &g, &ia).await
+}
+
+#[tauri::command]
+async fn sincro_ahora(
+    b: State<'_, Boveda>,
+    g: State<'_, Gimnasio>,
+    ia: State<'_, Ia>,
+) -> Result<sincro::Resumen, String> {
+    sincro_correr(&b, &g, &ia).await
+}
+
+#[tauri::command]
+fn sincro_desvincular(b: State<Boveda>) -> Result<(), String> {
+    secreto::borrar(sincro::SECRETO_CLIENTE)?;
+    let mut c = sincro::leer_config(&b);
+    c.par = None;
+    c.ultima = None;
+    c.error = None;
+    sincro::guardar_config(&b, &c)
 }
 
 /// Ruta de este ejecutable, para la configuración del cliente MCP (`<ruta> --mcp`).
@@ -395,7 +537,8 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init());
+        .plugin(tauri_plugin_process::init())
+        .manage(sincro::servidor::Servidor::default());
     builder
         .manage(Estudio::default())
         .manage(Gimnasio::default())
@@ -409,6 +552,15 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let clave = boveda::clave_del_llavero(&dir)?;
             app.manage(Boveda::abrir(dir, &clave));
+            // Si esta PC recibía sincronizaciones, vuelve a escuchar al arrancar.
+            #[cfg(desktop)]
+            if sincro::leer_config(&app.state::<Boveda>()).servidor
+                && let Err(e) = app
+                    .state::<sincro::servidor::Servidor>()
+                    .arrancar(app.handle().clone())
+            {
+                eprintln!("Sincronización: {e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -440,7 +592,14 @@ pub fn run() {
             ia_configurar,
             ia_guardar_clave,
             ia_borrar_clave,
-            mcp_comando
+            mcp_comando,
+            sincro_estado,
+            #[cfg(desktop)]
+            sincro_servidor,
+            sincro_nuevo_codigo,
+            sincro_vincular,
+            sincro_ahora,
+            sincro_desvincular
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar SyncroMind");

@@ -34,6 +34,8 @@ export function crearEditor(el: HTMLTextAreaElement, on: { guardado(sha: string)
 
   return {
     get ruta() { return actual; },
+    /** Hay cambios escritos que todavía no se guardaron. */
+    get sucio() { return sucio; },
     guardar,
     /** Abre `ruta`; devuelve null si no se pudo guardar la anterior o leer la nueva (el error ya se notificó). */
     async abrir(ruta: string): Promise<Nota | null> {

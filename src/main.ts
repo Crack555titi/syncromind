@@ -1,5 +1,6 @@
 import { buscarActualizacion } from "./actualizador";
 import { montarAjustes } from "./ajustes";
+import { iniciarSincronizacionAutomatica } from "./sincro";
 import { montarBoveda } from "./boveda";
 import { montarDashboard } from "./dashboard";
 import { montarEstudio } from "./estudio";
@@ -30,5 +31,7 @@ function enrutar() {
 }
 
 window.addEventListener("hashchange", enrutar);
+window.addEventListener("syncromind:sincronizado", enrutar); // llegaron cambios: refrescar la vista actual
 enrutar();
 buscarActualizacion();
+iniciarSincronizacionAutomatica();

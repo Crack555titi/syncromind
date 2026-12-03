@@ -307,6 +307,35 @@
         <label class="minutos">MODELO <input id="aj-modelo-gemini" class="campo campo-ancho" maxlength="80" /></label>
         <label id="aj-respaldo-fila" class="aj-check"><input id="aj-respaldo" type="checkbox" /> Usar Gemini solo si Ollama no responde. El texto de la nota o de la bitácora se enviará a Google.</label>
       </article>
+      <article id="aj-sincro" class="ejercicio">
+        <span class="ej-nombre">SINCRONIZACIÓN POR WIFI</span>
+        <p class="aj-estado">El celular y la PC sincronizan notas y Gimnasio en la red de casa: cifrado, sin internet ni servidores. Si los dos editan la misma nota, gana la más reciente y la otra queda en VERSIONES.</p>
+        <div id="aj-sincro-pc">
+          <label class="aj-check"><input id="aj-sincro-servidor" type="checkbox" /> Esta PC recibe sincronizaciones de mis dispositivos</label>
+          <div id="aj-sincro-datos" class="sincro-datos" hidden>
+            <p class="aj-estado">En el celular abre Ajustes → «Vincular con una PC» y escribe:</p>
+            <p class="sincro-dato">DIRECCIÓN <strong id="aj-sincro-dir"></strong></p>
+            <p class="sincro-dato">CÓDIGO <strong id="aj-sincro-codigo"></strong></p>
+            <p class="aj-estado">Windows puede pedir permiso de firewall la primera vez: permite el acceso en redes privadas.</p>
+            <div class="controles"><button id="aj-sincro-nuevo" class="boton boton-chico" type="button">NUEVO CÓDIGO</button></div>
+          </div>
+        </div>
+        <div id="aj-sincro-cliente">
+          <span class="panel-titulo">VINCULAR CON UNA PC</span>
+          <form id="aj-sincro-form" class="controles sincro-form">
+            <input id="aj-sincro-direccion" class="campo" placeholder="192.168.1.20:47823" maxlength="110" aria-label="Dirección de la PC" required />
+            <input id="aj-sincro-clave" class="campo" placeholder="XXXX-XXXX-XXXX-…" maxlength="40" autocomplete="off" aria-label="Código de vínculo de la PC" required />
+            <button class="boton" type="submit">VINCULAR</button>
+          </form>
+          <div id="aj-sincro-vinculado" hidden>
+            <p id="aj-sincro-estado" class="aj-estado"></p>
+            <div class="controles">
+              <button id="aj-sincro-ahora" class="boton boton-chico" type="button">SINCRONIZAR AHORA</button>
+              <button id="aj-sincro-desvincular" class="boton boton-chico" type="button">DESVINCULAR</button>
+            </div>
+          </div>
+        </div>
+      </article>
       <article id="aj-mcp-bloque" class="ejercicio">
         <span class="ej-nombre">IA EXTERNA · MCP (SOLO LECTURA)</span>
         <p class="aj-estado">Deja que Claude Desktop, Claude Code u otro cliente MCP busque y lea tus notas. Funciona solo en esta PC, sin abrir puertos, y nunca puede escribir. Si la IA es de la nube, el texto de las notas que lea sale de tu equipo. Durante el bloqueo del Pomodoro no puede leer nada.</p>

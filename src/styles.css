@@ -751,6 +751,11 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
 .ej-prs { margin: 0; font-size: 0.82rem; }
 .ej-historial { margin: 0; padding-left: 1.1rem; font: 0.8rem/1.7 ui-monospace, Consolas, monospace; opacity: 0.8; }
 
+.sincro-datos { display: grid; gap: 0.35rem; }
+.sincro-dato { margin: 0; font-size: 0.8rem; letter-spacing: 0.08em; opacity: 0.8; }
+.sincro-dato strong { margin-left: 0.5rem; font: 600 1rem ui-monospace, Consolas, monospace; letter-spacing: 0.05em; color: var(--acero); opacity: 1; user-select: all; }
+.sincro-form { flex-wrap: wrap; }
+.sincro-form .campo { flex: 1; min-width: 12rem; }
 .mcp-config { margin: 0; padding: 0.75rem 1rem; overflow-x: auto; font: 0.8rem/1.5 ui-monospace, Consolas, monospace; background: var(--estructura); border: 1px solid var(--trazo); border-radius: 8px; user-select: all; }
 .mcp-config:empty { display: none; }
 

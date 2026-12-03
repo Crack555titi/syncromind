@@ -55,6 +55,14 @@ pub struct Conexiones {
     menciones: Vec<String>,
 }
 
+/// Estado de una nota para sincronizar: hash del texto y última modificación (ms desde 1970).
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Entrada {
+    pub ruta: String,
+    pub sha: String,
+    pub mtime: u64,
+}
+
 #[derive(Serialize)]
 pub struct Version {
     /// Milisegundos desde 1970 (también es el nombre del archivo).
@@ -257,6 +265,63 @@ impl Boveda {
                 format!("Los datos de {nombre} no superan la verificación de integridad.")
             }),
         }
+    }
+
+    // ---------- Sincronización ----------
+
+    fn mtime(&self, rel: &str) -> u64 {
+        self.ruta(rel)
+            .ok()
+            .and_then(|p| fs::metadata(p).ok()?.modified().ok())
+            .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+
+    /// Todas las notas legibles con su hash y fecha de modificación.
+    pub fn manifiesto(&self) -> Vec<Entrada> {
+        self.listar()
+            .into_iter()
+            .filter_map(|r| {
+                let n = self.leer(&r).ok()?;
+                Some(Entrada {
+                    mtime: self.mtime(&r),
+                    sha: n.sha256,
+                    ruta: r,
+                })
+            })
+            .collect()
+    }
+
+    pub fn leer_con_fecha(&self, rel: &str) -> Result<(String, u64), String> {
+        Ok((self.leer(rel)?.contenido, self.mtime(rel)))
+    }
+
+    /// Escribe una nota que llega de otro dispositivo conservando su fecha. Antes guarda la versión
+    /// local como snapshot y también la que llega: si había una edición a medias, ninguna se pierde.
+    pub fn escribir_sincronizado(
+        &self,
+        rel: &str,
+        contenido: &str,
+        mtime: u64,
+    ) -> Result<(), String> {
+        if let Ok(previa) = self.leer(rel) {
+            if previa.contenido == contenido {
+                return Ok(());
+            }
+            if !previa.contenido.trim().is_empty() {
+                self.snapshot(rel, &previa.contenido)?;
+            }
+        }
+        self.escribir(rel, contenido)?;
+        if !contenido.trim().is_empty() {
+            self.snapshot(rel, contenido)?;
+        }
+        let fecha = UNIX_EPOCH + Duration::from_millis(mtime);
+        fs::File::options()
+            .write(true)
+            .open(self.ruta(rel)?)
+            .and_then(|f| f.set_modified(fecha))
+            .map_err(|e| e.to_string())
     }
 
     #[cfg(test)]

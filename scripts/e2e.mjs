@@ -519,6 +519,30 @@ await paso("Pomodoro: respuesta correcta desbloquea y registra la sesión", asyn
   return r;
 });
 
+await paso("Sincronización WiFi: la PC recibe, un dispositivo se vincula y un código falso se rechaza", async () => {
+  const r = await js(`
+    $.clic(".ajustes-enlace");
+    await $.esperar(() => $.visible("#aj-sincro"), 5000, "sección de sincronización");
+    const t = $.q("#aj-sincro-servidor"); t.checked = true; t.dispatchEvent(new Event("change"));
+    await $.esperar(() => /^[A-Z2-7]{4}-/.test($.texto("#aj-sincro-codigo")) && $.texto("#aj-sincro-dir").includes(":47823"), 8000, "código y dirección");
+    const codigo = $.texto("#aj-sincro-codigo");
+    $.escribir("#aj-sincro-direccion", "127.0.0.1:47823"); $.escribir("#aj-sincro-clave", codigo); $.enviar("#aj-sincro-form");
+    await $.esperar(() => $.texto("#aj-msg").startsWith("Vinculado"), 20000, "vinculado");
+    $.clic("#aj-sincro-ahora");
+    await $.esperar(() => $.texto("#aj-msg").startsWith("Listo"), 20000, "sincronizar ahora");
+    const estado = $.texto("#aj-sincro-estado");
+    window.confirm = () => true;
+    $.clic("#aj-sincro-desvincular");
+    await $.esperar(() => $.visible("#aj-sincro-form"), 5000, "desvinculado");
+    $.escribir("#aj-sincro-direccion", "127.0.0.1:47823"); $.escribir("#aj-sincro-clave", "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AA"); $.enviar("#aj-sincro-form");
+    await $.esperar(() => $.texto("#aj-msg").includes("rechazó"), 20000, "código falso rechazado");
+    $.clic("#aj-sincro-desvincular");
+    const t2 = $.q("#aj-sincro-servidor"); t2.checked = false; t2.dispatchEvent(new Event("change"));
+    return estado.replace(/ · .*hace/, " · hace").slice(0, 90);`);
+  await captura("sincronizacion");
+  return r;
+});
+
 await paso("Dashboard refleja la actividad", async () => {
   const r = await js(`
     $.ir(""); await $.esperar(() => $.texto("#m-sesiones") === "1" && $.texto("#ton-total") !== "0 KG", 8000, "resumen actualizado");

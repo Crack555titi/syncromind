@@ -1,5 +1,6 @@
 // Ajustes de IA: modelo de Ollama, clave BYOK de Gemini (al llavero del sistema) y respaldo opcional.
 import { invoke } from "@tauri-apps/api/core";
+import { sincronizar, type EstadoSincro } from "./sincro";
 
 interface Config { modelo_ollama: string; modelo_gemini: string; respaldo_gemini: boolean; mcp_activo: boolean; mcp_excluir: string[] }
 interface Estado extends Config { clave_gemini: boolean; ollama_ok: boolean; modelos: string[]; movil: boolean }
@@ -102,7 +103,86 @@ async function pintarConfigMcp() {
   }
 }
 
+// ---- Sincronización por WiFi ----
+const relativo = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
+function hace(ms: number) {
+  const min = Math.round((ms - Date.now()) / 60000);
+  return Math.abs(min) < 60 ? relativo.format(min, "minute") : relativo.format(Math.round(min / 60), "hour");
+}
+
+async function pintarSincro() {
+  try {
+    const e = await invoke<EstadoSincro>("sincro_estado");
+    $("aj-sincro-pc").hidden = e.movil; // el celular solo se vincula; recibe la PC
+    $<HTMLInputElement>("aj-sincro-servidor").checked = e.servidor;
+    $("aj-sincro-datos").hidden = !e.servidor;
+    $("aj-sincro-dir").textContent = e.escuchando ? e.direccion ?? "(sin red)" : "no se pudo abrir el puerto";
+    $("aj-sincro-codigo").textContent = e.codigo ?? "";
+    $("aj-sincro-form").hidden = !!e.par;
+    $("aj-sincro-vinculado").hidden = !e.par;
+    $("aj-sincro-estado").textContent = e.par
+      ? `Vinculado con ${e.par} · ${e.ultima ? `última sincronización ${hace(e.ultima)}` : "todavía sin sincronizar"}${e.error ? ` · ${e.error}` : ""}`
+      : "";
+  } catch (err) {
+    mostrar(err);
+  }
+}
+
+$<HTMLInputElement>("aj-sincro-servidor").addEventListener("change", async (ev) => {
+  try {
+    await invoke("sincro_servidor", { activar: (ev.target as HTMLInputElement).checked });
+  } catch (e) {
+    mostrar(e);
+  }
+  pintarSincro();
+});
+$("aj-sincro-nuevo").addEventListener("click", async () => {
+  if (!confirm("¿Generar un código nuevo? Los dispositivos vinculados tendrán que volver a vincularse.")) return;
+  try {
+    await invoke("sincro_nuevo_codigo");
+  } catch (e) {
+    mostrar(e);
+  }
+  pintarSincro();
+});
+$<HTMLFormElement>("aj-sincro-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  mostrar("Vinculando y sincronizando…");
+  try {
+    const r = await invoke<{ recibidas: string[]; enviadas: number }>("sincro_vincular", {
+      direccion: $<HTMLInputElement>("aj-sincro-direccion").value,
+      codigo: $<HTMLInputElement>("aj-sincro-clave").value,
+    });
+    $<HTMLInputElement>("aj-sincro-clave").value = "";
+    if (r.recibidas.length || r.enviadas) window.dispatchEvent(new CustomEvent("syncromind:sincronizado", { detail: r }));
+    mostrar(`Vinculado. Recibidas ${r.recibidas.length} nota(s), enviadas ${r.enviadas}.`);
+  } catch (e) {
+    mostrar(e);
+  }
+  pintarSincro();
+});
+$("aj-sincro-ahora").addEventListener("click", async () => {
+  mostrar("Sincronizando…");
+  try {
+    const r = await sincronizar();
+    mostrar(`Listo: recibidas ${r.recibidas.length} nota(s), enviadas ${r.enviadas}.`);
+  } catch (e) {
+    mostrar(e);
+  }
+  pintarSincro();
+});
+$("aj-sincro-desvincular").addEventListener("click", async () => {
+  if (!confirm("¿Desvincular este dispositivo? Las notas se quedan; solo deja de sincronizar.")) return;
+  try {
+    await invoke("sincro_desvincular");
+  } catch (e) {
+    mostrar(e);
+  }
+  pintarSincro();
+});
+
 export async function montarAjustes() {
+  pintarSincro();
   pintarConfigMcp();
   try {
     pintar(await invoke<Estado>("ia_estado"));
