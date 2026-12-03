@@ -1,0 +1,395 @@
+// Prueba de punta a punta de la app NATIVA (backend real: cifrado, llavero, bloqueo, Ollama), sin ratón:
+// abre SyncroMind con la depuración de WebView2 y pulsa todos los botones por el protocolo de DevTools (CDP).
+// Usa una carpeta de datos aparte (identificador com.syncromind.prueba) que se borra al empezar.
+// Uso: node scripts/e2e.mjs [carpeta-capturas]     (por defecto e2e-capturas/)
+import { spawn, execSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
+
+const root = join(import.meta.dirname, "..");
+const salida = join(root, process.argv[2] ?? "e2e-capturas");
+const PUERTO = 9222;
+const ID = "com.syncromind.prueba";
+const datosPrueba = join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), ID);
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+rmSync(salida, { recursive: true, force: true });
+mkdirSync(salida, { recursive: true });
+rmSync(datosPrueba, { recursive: true, force: true }); // solo datos de prueba, nunca los reales
+
+// Si Vite ya sirve el puerto 1420, no arrancar otro (strictPort lo haría fallar).
+const viteActivo = await fetch("http://localhost:1420").then(() => true, () => false);
+const config = JSON.stringify({ identifier: ID, ...(viteActivo ? { build: { beforeDevCommand: "" } } : {}) });
+const app = spawn(`npx tauri dev --config "${config.replace(/"/g, '\\"')}"`, {
+  cwd: root,
+  shell: true,
+  env: {
+    ...process.env,
+    PATH: `${join(homedir(), ".cargo", "bin")};${process.env.PATH}`,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PUERTO}`,
+  },
+  stdio: "ignore",
+});
+const cerrar = () => {
+  try { execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: "ignore" }); } catch { /* ya cerrada */ }
+};
+process.on("exit", cerrar);
+
+// Esperar a que la ventana exponga DevTools (la primera compilación puede tardar minutos).
+let pagina;
+for (let i = 0; i < 300 && !pagina; i++) {
+  pagina = await fetch(`http://127.0.0.1:${PUERTO}/json`).then((r) => r.json(), () => [])
+    .then((ps) => ps.find((p) => p.type === "page" && p.url.includes("localhost:1420")));
+  if (!pagina) await espera(1000);
+}
+if (!pagina) { console.error("La app no abrió DevTools en 5 minutos."); process.exit(2); }
+
+// ---- Cliente CDP mínimo (WebSocket nativo de Node) ----
+const ws = new WebSocket(pagina.webSocketDebuggerUrl);
+await new Promise((ok, mal) => { ws.onopen = ok; ws.onerror = mal; });
+let n = 0;
+const pendientes = new Map();
+const erroresConsola = [];
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && pendientes.has(m.id)) { pendientes.get(m.id)(m); pendientes.delete(m.id); }
+  else if (m.method === "Runtime.exceptionThrown") erroresConsola.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+  else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") erroresConsola.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
+};
+const cdp = (method, params = {}) => new Promise((ok, mal) => {
+  const id = ++n;
+  pendientes.set(id, (m) => (m.error ? mal(new Error(m.error.message)) : ok(m.result)));
+  ws.send(JSON.stringify({ id, method, params }));
+});
+await cdp("Runtime.enable");
+
+const AYUDANTES = `
+  window.__e2e = {
+    q: (s) => { const e = document.querySelector(s); if (!e) throw new Error("No existe " + s); return e; },
+    texto: (s) => window.__e2e.q(s).textContent.trim(),
+    visible: (s) => { const e = document.querySelector(s); return !!e && !e.closest("[hidden]") && e.getClientRects().length > 0; },
+    clic: (s) => { const e = window.__e2e.q(s); if (e.disabled) throw new Error("Deshabilitado: " + s); e.click(); },
+    escribir: (s, v) => { const e = window.__e2e.q(s); e.focus(); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); },
+    enviar: (s) => window.__e2e.q(s).requestSubmit(),
+    ir: (h) => { location.hash = h; },
+    esperar: async (fn, ms = 15000, que = "condición") => {
+      const fin = Date.now() + ms;
+      while (Date.now() < fin) { try { const v = await fn(); if (v) return v; } catch {} await new Promise((r) => setTimeout(r, 200)); }
+      throw new Error("Tiempo agotado esperando " + que);
+    },
+  };`;
+
+/** Ejecuta código en la página (con __e2e disponible como `$`) y devuelve el valor. */
+async function js(cuerpo) {
+  const r = await cdp("Runtime.evaluate", {
+    expression: `(async () => { if (!window.__e2e) { ${AYUDANTES} } const $ = window.__e2e; ${cuerpo} })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] ?? r.exceptionDetails.text);
+  return r.result.value;
+}
+
+/** Teclado real por CDP: el texto llega como si se tecleara. */
+const teclear = (text) => cdp("Input.insertText", { text });
+async function tecla(key) {
+  const vk = { Enter: 13, Backspace: 8, Escape: 27 }[key];
+  for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk });
+}
+
+let capturas = 0;
+async function captura(nombre) {
+  const { data } = await cdp("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(salida, `${String(++capturas).padStart(2, "0")}-${nombre}.png`), Buffer.from(data, "base64"));
+}
+
+const resultados = [];
+async function paso(nombre, fn) {
+  const t = Date.now();
+  try {
+    const detalle = await fn();
+    resultados.push({ nombre, ok: true, detalle });
+    console.log(`✔ ${nombre}${detalle ? ` — ${detalle}` : ""} (${((Date.now() - t) / 1000).toFixed(1)} s)`);
+  } catch (e) {
+    resultados.push({ nombre, ok: false, detalle: e.message });
+    console.log(`✘ ${nombre} — ${e.message}`);
+    await captura(`FALLO-${nombre.replace(/\W+/g, "_").slice(0, 40)}`).catch(() => {});
+  }
+}
+
+const NOTA = "E2E/Geografia";
+const HECHO = "La capital de Francia es París. París está a orillas del río Sena.";
+
+// =================== Pruebas ===================
+await js(`await $.esperar(() => document.readyState === "complete")`);
+
+await paso("Dashboard carga sin datos", async () => {
+  await js(`$.ir(""); await $.esperar(() => $.texto("#ton-total") === "0 KG", 10000, "total 0 KG")`);
+  await captura("dashboard-vacio");
+  return await js(`return [$.texto("#m-sesiones"), $.texto("#m-pct"), $.texto("#m-notas"), $.texto("#m-estudio")].join(" · ")`);
+});
+
+await paso("Barra inferior: los 4 botones navegan", async () => js(`
+  for (const [m, vista] of [["boveda","#vista-boveda"],["estudio","#vista-estudio"],["gimnasio","#vista-gimnasio"],["","#dashboard"]]) {
+    $.clic('.barra-inferior a[data-modulo="' + m + '"]');
+    await $.esperar(() => $.visible(vista) && $.q('.barra-inferior a.activo').dataset.modulo === m, 3000, vista);
+  }
+  return "Inicio, Bóveda, Estudio, Gimnasio";`));
+
+await paso("Dashboard: baldosas y métricas enlazan a su módulo", async () => js(`
+  const enlaces = [...document.querySelectorAll("#dashboard a.baldosa, #dashboard a.metrica")];
+  for (const a of enlaces) { $.ir(""); await $.esperar(() => $.visible("#dashboard")); a.click(); await $.esperar(() => location.hash === a.getAttribute("href"), 3000, a.getAttribute("href")); }
+  return enlaces.length + " enlaces";`));
+
+await paso("Ajustes: Ollama conectado y guardar ajustes", async () => {
+  const r = await js(`
+    $.clic(".ajustes-enlace");
+    await $.esperar(() => $.texto("#aj-ollama-estado").length > 0, 8000, "estado de Ollama");
+    $.clic("#aj-guardar");
+    await $.esperar(() => $.texto("#aj-msg") === "Ajustes guardados.", 5000, "confirmación");
+    return $.texto("#aj-ollama-estado");`);
+  await captura("ajustes");
+  if (!r.startsWith("Conectado")) throw new Error(r);
+  return r;
+});
+
+await paso("Ajustes: clave Gemini de prueba (guardar y borrar)", async () => js(`
+  if ($.texto("#aj-clave-estado").startsWith("Clave guardada")) return "omitido: ya hay una clave real; no se toca";
+  if (!$.q("#aj-respaldo").disabled) throw new Error("respaldo activable sin clave");
+  $.escribir("#aj-clave", "PRUEBA-E2E-NO-ES-UNA-CLAVE");
+  $.enviar("#aj-clave-form");
+  await $.esperar(() => $.texto("#aj-clave-estado").startsWith("Clave guardada"), 5000, "clave guardada");
+  if ($.q("#aj-clave").value !== "") throw new Error("la clave quedó en el campo");
+  if ($.q("#aj-respaldo").disabled) throw new Error("respaldo sigue deshabilitado");
+  $.clic("#aj-borrar");
+  await $.esperar(() => $.texto("#aj-clave-estado") === "Sin clave guardada.", 5000, "clave borrada");
+  return "guardada en el llavero, oculta en la interfaz y borrada";`));
+
+await paso("Bóveda: rechaza rutas peligrosas", async () => js(`
+  $.ir("#boveda"); await $.esperar(() => $.visible("#vista-boveda"));
+  $.escribir("#nueva-ruta", "../fuera"); $.enviar("#nueva-nota");
+  await $.esperar(() => $.visible("#error") && $.texto("#error").startsWith("Ruta no válida"), 5000, "error de ruta");
+  return $.texto("#error");`));
+
+await paso("Bóveda: crear, escribir, autoguardar y releer cifrado", async () => js(`
+  $.escribir("#nueva-ruta", "${NOTA}"); $.enviar("#nueva-nota");
+  await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}" && !$.q("#editor").disabled, 8000, "nota abierta");
+  $.escribir("#editor", "# Geografía\\n${HECHO}");
+  await new Promise((r) => setTimeout(r, 1200)); // autoguardado (600 ms)
+  $.escribir("#nueva-ruta", "E2E/Otra"); $.enviar("#nueva-nota");
+  await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra", 8000, "segunda nota");
+  $.clic('[data-ruta="${NOTA}"]');
+  await $.esperar(() => $.q("#editor").value.includes("río Sena"), 8000, "contenido releído");
+  if (!$.visible("#cifrado")) throw new Error("falta el punto de cifrado");
+  return "persistido y descifrado";`));
+
+await paso("Bóveda: no deja crear una nota duplicada", async () => js(`
+  $.escribir("#nueva-ruta", "${NOTA}"); $.enviar("#nueva-nota");
+  await $.esperar(() => $.texto("#error").startsWith("Ya existe"), 5000, "error de duplicado");
+  return $.texto("#error");`));
+
+await paso("Bóveda: [[enlace]], modo lectura saneado y enlaces entrantes", async () => {
+  const r = await js(`
+    $.clic('[data-ruta="E2E/Otra"]');
+    await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra" && !$.q("#editor").disabled, 8000, "nota Otra");
+    $.escribir("#editor", "Ver [[Geografia|la capital]] <img src=x onerror=alert(1)> [externo](https://example.com)");
+    await new Promise((r) => setTimeout(r, 1200));
+    $.clic("#modo");
+    await $.esperar(() => $.visible("#lectura") && $.q("#lectura a.enlace-interno"), 3000, "modo lectura");
+    if ($.q("#lectura img")?.getAttribute("onerror")) throw new Error("onerror sin sanear");
+    $.q("#lectura a[href]").click();
+    if (location.hash !== "#boveda") throw new Error("un enlace externo navegó fuera");
+    $.q("#lectura a.enlace-interno").click();
+    await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}", 8000, "seguir [[enlace]]");
+    await $.esperar(() => [...document.querySelectorAll("#enlaces .nota")].some((b) => b.dataset.ruta === "E2E/Otra"), 8000, "enlace entrante");
+    $.clic("#modo");
+    await $.esperar(() => $.visible("#editor"), 3000, "volver a edición");
+    return "lectura saneada, enlace seguido, entrante: E2E/Otra";`);
+  await captura("boveda-obsidian");
+  return r;
+});
+
+await paso("Bóveda: buscar y plegar carpetas", async () => js(`
+  $.escribir("#buscar-nota", "geogra");
+  const vistas = [...document.querySelectorAll("#arbol .nota")].map((b) => b.dataset.ruta);
+  if (vistas.join() !== "${NOTA}") throw new Error("filtro: " + vistas.join());
+  $.escribir("#buscar-nota", "");
+  const det = $.q("#arbol details"); det.querySelector("summary").click();
+  await $.esperar(() => !det.open, 2000, "carpeta plegada");
+  det.querySelector("summary").click();
+  return "filtro y plegado OK";`));
+
+await paso("Bóveda: candado muestra el SHA-256", async () => {
+  const h = await js(`
+    const e = $.q("#editor"); e.focus(); e.setSelectionRange(0, 6); e.dispatchEvent(new Event("select"));
+    await $.esperar(() => $.visible("#candado"), 3000, "candado");
+    $.clic("#candado");
+    await $.esperar(() => $.visible("#hash"), 3000, "hash");
+    return $.texto("#hash");`);
+  await captura("boveda-candado");
+  if (!/SHA-256 · [0-9a-f]{64}$/.test(h)) throw new Error(h);
+  return h.slice(0, 26) + "…";
+});
+
+for (const [accion, sel] of [["resumir", '.ia-acciones > [data-accion="resumir"]'], ["explicar", '.ia-acciones > [data-accion="explicar"]'], ["preguntas", '.ia-acciones > [data-accion="preguntas"]']]) {
+  await paso(`Bóveda IA: ${accion.toUpperCase()}`, async () => js(`
+    $.clic('${sel}');
+    const t = await $.esperar(() => !$.q("#ia-respuesta").classList.contains("pensando") && $.texto("#ia-respuesta"), 180000, "respuesta IA");
+    if (/Ollama no responde|no válida/.test(t)) throw new Error(t);
+    return t.replace(/\\s+/g, " ").slice(0, 70) + "…";`));
+}
+
+await paso("Bóveda IA: PREGUNTAR libre", async () => {
+  const t = await js(`
+    $.escribir("#ia-pregunta", "¿Qué río pasa por la capital?"); $.enviar("#ia-form");
+    return await $.esperar(() => !$.q("#ia-respuesta").classList.contains("pensando") && $.texto("#ia-respuesta"), 180000, "respuesta IA");`);
+  await captura("boveda-ia");
+  if (!/Sena/i.test(t)) throw new Error("no menciona el Sena: " + t.slice(0, 120));
+  return t.replace(/\s+/g, " ").slice(0, 70) + "…";
+});
+
+await paso("Gimnasio: añadir ejercicio y rechazar duplicado", async () => js(`
+  $.ir("#gimnasio"); await $.esperar(() => $.visible("#vista-gimnasio"));
+  $.escribir("#ej-nombre", "Sentadilla"); $.q("#ej-enfoque").value = "Fuerza"; $.escribir("#ej-objetivo", "2400"); $.enviar("#nuevo-ejercicio");
+  await $.esperar(() => document.querySelectorAll(".ejercicio .ej-nombre").length >= 2, 5000, "tarjeta");
+  $.escribir("#ej-nombre", "sentadilla"); $.escribir("#ej-objetivo", "100"); $.enviar("#nuevo-ejercicio");
+  await $.esperar(() => $.texto("#gim-msg").startsWith("Ya existe"), 5000, "error duplicado");
+  return $.texto("#gim-msg");`));
+
+await paso("Gimnasio: REGISTRAR supera objetivo y SUBIR OBJETIVO", async () => {
+  const r = await js(`
+    const t = () => [...document.querySelectorAll("#ejercicios .ejercicio")].find((li) => li.querySelector(".ej-nombre").textContent === "Sentadilla");
+    const f = t().querySelector(".ej-registro");
+    for (const [k, v] of [["series", 5], ["reps", 5], ["peso", 100]]) f.elements[k].value = v;
+    f.requestSubmit();
+    await $.esperar(() => t().classList.contains("superado"), 5000, "objetivo superado");
+    const antes = t().querySelector(".ej-cifras").textContent;
+    t().querySelector(".ej-subir").click();
+    await $.esperar(() => t().querySelector(".ej-cifras").textContent.includes("2625"), 5000, "objetivo 2625");
+    return antes + " → " + t().querySelector(".ej-cifras").textContent;`);
+  await captura("gimnasio");
+  return r;
+});
+
+await paso("Gimnasio: COACH responde con la bitácora", async () => js(`
+  $.escribir("#coach-pregunta", ""); $.enviar("#coach-form");
+  const t = await $.esperar(() => !$.q("#coach-respuesta").classList.contains("pensando") && $.texto("#coach-respuesta"), 180000, "respuesta coach");
+  if (/Ollama no responde/.test(t)) throw new Error(t);
+  return t.replace(/\\s+/g, " ").slice(0, 70) + "…";`));
+
+await paso("Anotador: crear página y escribir por bloques (teclado real)", async () => {
+  await js(`
+    $.ir("#estudio"); await $.esperar(() => $.visible("#vista-estudio"));
+    $.escribir("#nueva-pagina-ruta", "Plan E2E"); $.enviar("#nueva-pagina");
+    await $.esperar(() => $.texto("#pagina-titulo") === "Plan E2E" && $.q("#bloques .texto")?.isContentEditable, 8000, "página nueva");
+    $.q("#bloques .texto").focus();`);
+  await teclear("# Objetivos");
+  await tecla("Enter");
+  await teclear("[] Repasar Rust");
+  await tecla("Enter");
+  await teclear("Terminar el anotador");
+  await tecla("Enter");
+  await tecla("Enter"); // lista vacía → párrafo
+  await teclear("/sep");
+  await tecla("Enter"); // menú «/» → Separador
+  await teclear("> Ojo con el descanso");
+  await new Promise((r) => setTimeout(r, 1200)); // autoguardado
+  const md = await js(`return $.q("#estudio-editor").value`);
+  await captura("anotador-bloques");
+  const esperado = "# Objetivos\n- [ ] Repasar Rust\n- [ ] Terminar el anotador\n---\n> Ojo con el descanso";
+  if (md !== esperado) throw new Error(JSON.stringify(md));
+  return "título, tareas, separador y cita → Markdown correcto";
+});
+
+await paso("Anotador: marcar tarea y persistir cifrado", async () => js(`
+  $.q("#bloques .casilla").click();
+  await new Promise((r) => setTimeout(r, 1200));
+  $.clic('[data-ruta="${NOTA}"].pagina-enlace');
+  await $.esperar(() => $.texto("#pagina-titulo") === "Geografia", 8000, "otra página");
+  $.clic('[data-ruta="Anotador/Plan E2E"].pagina-enlace');
+  await $.esperar(() => $.q("#estudio-editor").value.includes("- [x] Repasar Rust"), 8000, "tarea marcada releída");
+  if (!$.q('#bloques .bloque[data-tipo="tarea"]').classList.contains("hecho")) throw new Error("no se ve tachada");
+  return "tarea marcada y releída desde disco";`));
+
+await paso("Pomodoro: INICIAR lo vuelve compacto y CANCELAR lo restaura", async () => {
+  const r = await js(`
+    $.clic('[data-ruta="${NOTA}"].pagina-enlace');
+    await $.esperar(() => $.texto("#pagina-titulo") === "Geografia", 8000, "página de estudio");
+    const grande = $.q(".estudio-reloj").getBoundingClientRect().height;
+    $.escribir("#minutos", "1"); $.clic("#iniciar");
+    await $.esperar(() => $.q("#vista-estudio").classList.contains("activo"), 3000, "bloque en curso");
+    await new Promise((r) => setTimeout(r, 300));
+    const chico = $.q(".estudio-reloj").getBoundingClientRect().height;
+    if (!(chico < grande / 3)) throw new Error("no se encogió: " + grande + " → " + chico);
+    $.clic("#cancelar");
+    await $.esperar(() => $.visible("#iniciar") && !$.q("#vista-estudio").classList.contains("activo"), 3000, "cancelado");
+    return Math.round(grande) + " px → " + Math.round(chico) + " px";`);
+  return r;
+});
+
+await paso("Pomodoro: bloque de 1 min termina en bloqueo", async () => {
+  await js(`$.clic("#iniciar"); await $.esperar(() => $.visible("#cancelar"), 3000, "bloque en curso");`);
+  await captura("pomodoro-compacto");
+  return js(`
+    await $.esperar(() => $.q("#vista-estudio").classList.contains("bloqueado"), 75000, "bloqueo");
+    if ($.q("#bloques .texto").isContentEditable) throw new Error("la página sigue editable");
+    const o = getComputedStyle($.q(".pagina-area")).opacity;
+    return o === "0.2" ? "página al 20 %, ineditable" : "opacidad " + o;`);
+});
+
+await paso("Bloqueo: Bóveda y Gimnasio rechazan cambios", async () => js(`
+  $.ir("#boveda"); await $.esperar(() => $.visible("#vista-boveda"));
+  $.escribir("#nueva-ruta", "E2E/Durante bloqueo"); $.enviar("#nueva-nota");
+  await $.esperar(() => $.texto("#error").startsWith("Bóveda bloqueada"), 5000, "Bóveda bloqueada");
+  $.ir("#gimnasio"); await $.esperar(() => $.visible("#vista-gimnasio"));
+  $.escribir("#ej-nombre", "Remo"); $.escribir("#ej-objetivo", "100"); $.enviar("#nuevo-ejercicio");
+  await $.esperar(() => $.texto("#gim-msg").startsWith("Bóveda bloqueada"), 5000, "Gimnasio bloqueado");
+  return "ambos bloqueados";`));
+
+await paso("Pomodoro: la IA convierte el reto en pregunta de repaso", async () => {
+  const r = await js(`
+    $.ir("#estudio"); await $.esperar(() => $.visible("#vista-estudio"));
+    await $.esperar(() => $.q("#reto-codigo").inputMode === "text", 180000, "pregunta de la IA");
+    return $.texto("#reto-texto");`);
+  await captura("pomodoro-reto-ia");
+  return r;
+});
+
+await paso("Pomodoro: respuesta incorrecta no desbloquea", async () => js(`
+  $.escribir("#reto-codigo", "banana"); $.enviar("#reto");
+  const m = await $.esperar(() => /incorrecta|no responde/.test($.texto("#estudio-msg")) && $.texto("#estudio-msg"), 180000, "veredicto");
+  if (!$.q("#vista-estudio").classList.contains("bloqueado")) throw new Error("se desbloqueó con una respuesta incorrecta");
+  return m;`));
+
+await paso("Pomodoro: respuesta correcta desbloquea y registra la sesión", async () => {
+  const r = await js(`
+    // Si la IA cayó, el reto vuelve a ser la cuenta: se resuelve leyéndola.
+    if ($.q("#reto-codigo").inputMode === "numeric") {
+      const [, a, b] = $.texto("#reto-texto").match(/(\\d+) × (\\d+)/);
+      $.escribir("#reto-codigo", String(a * b));
+    } else $.escribir("#reto-codigo", "París, a orillas del río Sena");
+    $.enviar("#reto");
+    return await $.esperar(() => $.texto("#estudio-msg").startsWith("Sesión registrada") && $.texto("#estudio-msg"), 180000, "desbloqueo");`);
+  await captura("pomodoro-desbloqueado");
+  return r;
+});
+
+await paso("Dashboard refleja la actividad", async () => {
+  const r = await js(`
+    $.ir(""); await $.esperar(() => $.texto("#m-sesiones") === "1" && $.texto("#ton-total") !== "0 KG", 8000, "resumen actualizado");
+    return [$.texto("#ton-total"), $.texto("#m-sesiones") + " sesión", $.texto("#m-gim"), $.texto("#m-notas")].join(" · ");`);
+  await captura("dashboard-final");
+  return r;
+});
+
+await paso("Sin errores en la consola", async () => {
+  if (erroresConsola.length) throw new Error(erroresConsola.slice(0, 3).join(" | "));
+  return "0 errores";
+});
+
+const fallos = resultados.filter((r) => !r.ok).length;
+console.log(`\n${resultados.length - fallos}/${resultados.length} pasos OK · capturas en ${salida}`);
+writeFileSync(join(salida, "resultado.json"), JSON.stringify(resultados, null, 2));
+ws.close();
+process.exit(fallos ? 1 : 0);

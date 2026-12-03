@@ -2,15 +2,20 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="stylesheet" href="/src/styles.css" />
     <title>SyncroMind</title>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
     <header class="barra">
-      <span class="marca">SYNCROMIND</span>
-      <span class="estado"><span class="punto" aria-hidden="true"></span>LOCAL · SIN CONEXIÓN</span>
+      <span class="marca"><svg class="marca-logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>SYNCROMIND</span>
+      <span class="barra-derecha">
+        <span class="estado"><span class="punto" aria-hidden="true"></span>LOCAL · SIN CONEXIÓN</span>
+        <a class="ajustes-enlace" href="#ajustes" aria-label="Ajustes de IA" title="Ajustes de IA">
+          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+        </a>
+      </span>
     </header>
 
     <main id="dashboard" class="dashboard" aria-labelledby="resumen-titulo">
@@ -37,7 +42,7 @@
 
       <div class="mosaico">
         <a class="baldosa baldosa-llena" href="#estudio">
-          <span class="baldosa-titulo">SESIONES DE ESTUDIO</span>
+          <span class="baldosa-titulo">SESIONES DE ENFOQUE</span>
           <span class="baldosa-valor"><span id="m-sesiones">0</span><small>7 días</small></span>
         </a>
         <a class="baldosa" href="#gimnasio">
@@ -69,7 +74,7 @@
         </a>
         <a class="metrica" href="#estudio">
           <span id="m-estudio-barra" class="metrica-relleno"></span>
-          <span class="metrica-nombre">ESTUDIO</span>
+          <span class="metrica-nombre">ANOTADOR · ENFOQUE</span>
           <span id="m-estudio" class="metrica-valor">inactivo</span>
         </a>
         <a class="metrica" href="#gimnasio">
@@ -81,17 +86,19 @@
     </main>
 
     <section id="vista-boveda" class="boveda" hidden>
-      <aside class="arbol-panel tarjeta">
-        <h2 class="seccion">BÓVEDA</h2>
+      <aside class="arbol-panel">
+        <span class="panel-titulo">BÓVEDA</span>
+        <input id="buscar-nota" class="campo buscador" type="search" placeholder="Buscar nota…" aria-label="Buscar nota" />
         <form id="nueva-nota" class="nueva-nota">
           <input id="nueva-ruta" placeholder="carpeta/nota" aria-label="Nueva nota (carpeta/nota)" maxlength="200" required />
           <button type="submit" aria-label="Crear nota">+</button>
         </form>
         <nav id="arbol" class="arbol" aria-label="Notas"></nav>
       </aside>
-      <div class="editor-panel tarjeta">
+      <div class="editor-panel">
         <div class="editor-cabecera">
-          <span id="nota-titulo" class="nota-titulo">Selecciona o crea una nota</span>
+          <span id="nota-titulo" class="pestana">Selecciona o crea una nota</span>
+          <button id="modo" class="boton boton-chico" type="button" aria-pressed="false" title="Alternar lectura y edición (Ctrl+E)" disabled>LEER</button>
           <button id="candado" class="candado" type="button" hidden aria-label="Mostrar hash SHA-256" aria-expanded="false">
             <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
           </button>
@@ -99,19 +106,54 @@
         </div>
         <p id="hash" class="hash" hidden></p>
         <p id="error" class="error" role="alert" hidden></p>
-        <textarea id="editor" spellcheck="false" disabled aria-label="Editor Markdown"></textarea>
+        <div class="hoja">
+          <h1 id="titulo-inline" class="titulo-inline"></h1>
+          <textarea id="editor" spellcheck="false" disabled aria-label="Editor Markdown"></textarea>
+          <article id="lectura" class="lectura" hidden></article>
+        </div>
+        <div class="barra-estado"><span id="conteo"></span></div>
+        <div class="ia-panel">
+          <div class="ia-acciones">
+            <span class="ia-etiqueta">IA</span>
+            <button type="button" class="boton boton-chico" data-accion="resumir" disabled>RESUMIR</button>
+            <button type="button" class="boton boton-chico" data-accion="explicar" disabled>EXPLICAR</button>
+            <button type="button" class="boton boton-chico" data-accion="preguntas" disabled>PREGUNTAS</button>
+            <form id="ia-form" class="ia-form">
+              <input id="ia-pregunta" class="campo" placeholder="Pregunta sobre esta nota…" maxlength="500" aria-label="Pregunta a la IA sobre la nota" />
+              <button class="boton boton-chico" data-accion="preguntar" disabled>PREGUNTAR</button>
+            </form>
+          </div>
+          <div id="ia-respuesta" class="ia-respuesta" hidden aria-live="polite"></div>
+        </div>
       </div>
+      <aside class="enlaces-panel">
+        <span class="panel-titulo">ENLACES ENTRANTES</span>
+        <div id="enlaces" class="enlaces"></div>
+      </aside>
     </section>
 
     <section id="vista-estudio" class="estudio" hidden>
-      <div class="estudio-nota tarjeta">
-        <div class="editor-cabecera">
-            <select id="estudio-select" aria-label="Nota activa"></select>
+      <aside class="paginas-panel">
+        <span class="panel-titulo">ANOTADOR</span>
+        <form id="nueva-pagina" class="nueva-nota">
+          <input id="nueva-pagina-ruta" placeholder="Nueva página…" aria-label="Nombre de la nueva página" maxlength="200" required />
+          <button type="submit" aria-label="Crear página">+</button>
+        </form>
+        <nav id="paginas" class="paginas" aria-label="Páginas"></nav>
+      </aside>
+
+      <div class="pagina-area">
+        <div class="pagina">
+          <div id="pagina-ruta" class="pagina-ruta"></div>
+          <h1 id="pagina-titulo" class="pagina-titulo">Sin página</h1>
+          <p id="pagina-vacia" class="modulo-desc pagina-vacia">Elige una página a la izquierda o crea una nueva. Escribe «/» para elegir el tipo de bloque.</p>
+          <div id="bloques" class="bloques" aria-label="Contenido de la página"></div>
+          <textarea id="estudio-editor" hidden disabled aria-hidden="true"></textarea>
         </div>
-        <textarea id="estudio-editor" spellcheck="false" disabled aria-label="Nota activa (Markdown)"></textarea>
       </div>
-      <div class="estudio-reloj tarjeta">
-        <h2 class="seccion">ESTUDIO</h2>
+
+      <div class="estudio-reloj">
+        <h2 class="seccion reloj-titulo">ENFOQUE</h2>
         <div class="reloj-caja">
           <svg id="reloj" class="reloj" viewBox="0 0 120 120" aria-hidden="true">
             <circle class="pista" cx="60" cy="60" r="54" />
@@ -148,6 +190,17 @@
         <button class="boton" type="submit">AÑADIR</button>
       </form>
       <p id="gim-msg" class="modulo-desc" role="status"></p>
+      <article class="ejercicio coach">
+        <div class="ej-cabecera">
+          <span class="ej-nombre">COACH PERSONAL</span>
+          <span class="ej-enfoque">IA · usa tu bitácora</span>
+        </div>
+        <form id="coach-form" class="controles">
+          <input id="coach-pregunta" class="campo coach-pregunta" placeholder="¿Qué entreno hoy?" maxlength="500" aria-label="Pregunta al coach" />
+          <button class="boton" type="submit">PREGUNTAR</button>
+        </form>
+        <div id="coach-respuesta" class="ia-respuesta" hidden aria-live="polite"></div>
+      </article>
       <ul id="ejercicios" class="ejercicios"></ul>
 
       <template id="tpl-ejercicio">
@@ -172,6 +225,31 @@
       </template>
     </section>
 
+    <section id="vista-ajustes" class="ajustes" hidden>
+      <h2 class="seccion">AJUSTES · IA</h2>
+      <p id="aj-movil" class="aj-estado" hidden>En el celular la IA usa Gemini con tu propia clave (free tier). El texto de la nota o de la bitácora se envía a Google.</p>
+      <article id="aj-ollama" class="ejercicio">
+        <span class="ej-nombre">OLLAMA · LOCAL Y GRATIS</span>
+        <p id="aj-ollama-estado" class="aj-estado"></p>
+        <label class="minutos">MODELO <input id="aj-modelo-ollama" class="campo campo-ancho" list="aj-modelos" maxlength="80" /></label>
+        <datalist id="aj-modelos"></datalist>
+      </article>
+      <article class="ejercicio">
+        <span class="ej-nombre">GEMINI · TU PROPIA CLAVE (FREE TIER)</span>
+        <p class="aj-estado">La clave se guarda en el llavero del sistema operativo y nunca vuelve a la interfaz.</p>
+        <p id="aj-clave-estado" class="aj-estado"></p>
+        <form id="aj-clave-form" class="controles">
+          <input id="aj-clave" class="campo campo-ancho" type="password" autocomplete="off" placeholder="Clave de API de Gemini" aria-label="Clave de API de Gemini" required />
+          <button class="boton" type="submit">GUARDAR CLAVE</button>
+          <button id="aj-borrar" class="boton" type="button" hidden>BORRAR CLAVE</button>
+        </form>
+        <label class="minutos">MODELO <input id="aj-modelo-gemini" class="campo campo-ancho" maxlength="80" /></label>
+        <label id="aj-respaldo-fila" class="aj-check"><input id="aj-respaldo" type="checkbox" /> Usar Gemini solo si Ollama no responde. El texto de la nota o de la bitácora se enviará a Google.</label>
+      </article>
+      <div class="controles"><button id="aj-guardar" class="boton" type="button">GUARDAR AJUSTES</button></div>
+      <p id="aj-msg" class="modulo-desc" role="status"></p>
+    </section>
+
     <nav class="barra-inferior" aria-label="Navegación principal">
       <a href="#" data-modulo="">
         <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>INICIO
@@ -180,7 +258,7 @@
         <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>BÓVEDA
       </a>
       <a href="#estudio" data-modulo="estudio">
-        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M10 2h4"/></svg>ESTUDIO
+        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5Z"/><path d="M14 3v5h5M8 12h8M8 16h6"/></svg>ANOTADOR
       </a>
       <a href="#gimnasio" data-modulo="gimnasio">
         <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>GIMNASIO

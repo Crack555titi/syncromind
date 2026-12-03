@@ -25,3 +25,9 @@ dist-ssr
 
 # Claude Code: ajustes personales
 .claude/settings.local.json
+
+# Capturas de la prueba E2E
+e2e-capturas/
+
+# Instaladores compilados
+instaladores/

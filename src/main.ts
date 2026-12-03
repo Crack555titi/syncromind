@@ -1,9 +1,15 @@
+import { montarAjustes } from "./ajustes";
 import { montarBoveda } from "./boveda";
 import { montarDashboard } from "./dashboard";
 import { montarEstudio } from "./estudio";
 import { montarGimnasio } from "./gimnasio";
 
-const MODULOS: Record<string, () => void> = { boveda: montarBoveda, estudio: montarEstudio, gimnasio: montarGimnasio };
+const MODULOS: Record<string, () => void> = {
+  boveda: montarBoveda,
+  estudio: montarEstudio,
+  gimnasio: montarGimnasio,
+  ajustes: montarAjustes,
+};
 const dashboard = document.getElementById("dashboard")!;
 const enlaces = document.querySelectorAll<HTMLAnchorElement>(".barra-inferior a");
 

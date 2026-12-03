@@ -1,6 +1,8 @@
-// Estudio: nota activa a la izquierda, cronómetro a la derecha. El tiempo y el bloqueo los decide Rust;
-// aquí solo se dibuja. Al llegar a cero: parpadeo ámbar, nota al 20 % e ineditable hasta resolver el micro-reto.
+// Anotador estilo Notion (páginas + editor por bloques) con Pomodoro. El tiempo y el bloqueo los decide Rust;
+// aquí solo se dibuja. El Pomodoro se encoge a un widget al activarse y vuelve grande al bloquearse:
+// parpadeo ámbar, página al 20 % e ineditable hasta resolver el micro-reto.
 import { invoke } from "@tauri-apps/api/core";
+import { crearBloques } from "./bloques";
 import { crearEditor } from "./editor";
 
 interface Vista {
@@ -9,12 +11,18 @@ interface Vista {
   activo: boolean;
   bloqueado: boolean;
   reto: string | null;
+  reto_ia: boolean;
   nota: string | null;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const seccion = $("vista-estudio");
-const select = $<HTMLSelectElement>("estudio-select");
+const paginas = $("paginas");
+const formPagina = $<HTMLFormElement>("nueva-pagina");
+const nuevaPagina = $<HTMLInputElement>("nueva-pagina-ruta");
+const paginaRuta = $("pagina-ruta");
+const paginaTitulo = $("pagina-titulo");
+const paginaVacia = $("pagina-vacia");
 const editor = $<HTMLTextAreaElement>("estudio-editor");
 const reloj = document.getElementById("reloj")!;
 const arco = document.getElementById("arco")!;
@@ -25,6 +33,7 @@ const cancelar = $<HTMLButtonElement>("cancelar");
 const reto = $<HTMLFormElement>("reto");
 const retoTexto = $("reto-texto");
 const retoCodigo = $<HTMLInputElement>("reto-codigo");
+const retoBoton = reto.querySelector<HTMLButtonElement>("button")!;
 const msg = $("estudio-msg");
 
 const CIRC = 2 * Math.PI * 54;
@@ -36,6 +45,9 @@ let bloqueadoAntes = false;
 
 const mostrar = (texto: unknown) => (msg.textContent = texto ? String(texto) : "");
 const ed = crearEditor(editor, { guardado: () => mostrar(""), error: mostrar });
+const bloques = crearBloques($("bloques"), editor);
+let bloqueado = false;
+$("bloques").addEventListener("focusout", () => ed.guardar());
 
 function dibujar(restante: number, tot: number) {
   const s = Math.ceil(Math.max(restante, 0) / 1000);
@@ -49,18 +61,25 @@ function minutosElegidos() {
 
 function pintar(v: Vista) {
   seccion.classList.toggle("bloqueado", v.bloqueado);
-  editor.disabled = v.bloqueado || !ed.ruta;
-  select.disabled = v.activo || v.bloqueado;
+  seccion.classList.toggle("activo", v.activo); // Pomodoro compacto mientras corre
+  bloqueado = v.bloqueado;
+  bloques.fijarEditable(!v.bloqueado && !!ed.ruta);
   minutos.disabled = v.activo || v.bloqueado;
   iniciar.hidden = v.activo || v.bloqueado;
   cancelar.hidden = !v.activo;
   reto.hidden = !v.bloqueado;
   retoTexto.textContent = v.reto ?? "";
-  if (v.bloqueado && !bloqueadoAntes) {
+  // Pregunta de repaso de la IA: respuesta libre; cuenta aritmética: código numérico.
+  retoCodigo.inputMode = v.reto_ia ? "text" : "numeric";
+  retoCodigo.placeholder = v.reto_ia ? "Tu respuesta" : "Código";
+  retoCodigo.classList.toggle("respuesta-libre", v.reto_ia);
+  const recienBloqueado = v.bloqueado && !bloqueadoAntes;
+  bloqueadoAntes = v.bloqueado;
+  if (recienBloqueado) {
     reloj.classList.add("parpadeo"); // una sola vez, en ámbar
     retoCodigo.focus();
+    if (!v.reto_ia && v.nota) prepararRetoIa();
   }
-  bloqueadoAntes = v.bloqueado;
 
   clearInterval(tic);
   if (v.activo) {
@@ -71,6 +90,17 @@ function pintar(v: Vista) {
     dibujar(v.restante_ms, total);
   } else if (v.bloqueado) dibujar(0, 1);
   else dibujar(minutosElegidos() * 60000, minutosElegidos() * 60000);
+}
+
+/** Pide a la IA una pregunta de repaso sobre la nota; si no responde, se queda la cuenta. */
+async function prepararRetoIa() {
+  mostrar("Preparando una pregunta de repaso sobre tu nota…");
+  try {
+    pintar(await invoke<Vista>("preparar_reto_ia"));
+  } catch {
+    /* la cuenta aritmética sigue siendo válida */
+  }
+  mostrar("");
 }
 
 async function avanzar() {
@@ -93,11 +123,35 @@ async function sincronizar() {
   }
 }
 
-async function refrescarNotas(v: Vista) {
+async function abrirPagina(ruta: string) {
+  const nota = await ed.abrir(ruta);
+  const actual = ed.ruta;
+  paginaVacia.hidden = !!actual;
+  paginaRuta.textContent = actual ? actual.split("/").slice(0, -1).join(" / ") : "";
+  paginaTitulo.textContent = actual ? actual.split("/").pop()! : "Sin página";
+  bloques.cargar();
+  bloques.fijarEditable(!!nota && !bloqueado);
+  paginas.querySelectorAll<HTMLButtonElement>(".nota").forEach((b) => b.classList.toggle("activa", b.dataset.ruta === actual));
+  if (nota) (document.querySelector<HTMLElement>("#bloques .texto") ?? null)?.focus();
+}
+
+async function refrescarPaginas() {
   const rutas = await invoke<string[]>("listar_notas");
-  const vacia = new Option("— sin nota —", "");
-  select.replaceChildren(vacia, ...rutas.map((r) => new Option(r, r)));
-  select.value = ed.ruta ?? v.nota ?? "";
+  paginas.replaceChildren(...rutas.map((r) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "nota pagina-enlace";
+    b.dataset.ruta = r;
+    b.title = r;
+    const nombre = document.createElement("span");
+    nombre.textContent = r.split("/").pop()!;
+    const carpeta = document.createElement("small");
+    carpeta.textContent = r.split("/").slice(0, -1).join(" / ");
+    b.append(nombre, carpeta);
+    b.classList.toggle("activa", r === ed.ruta);
+    b.addEventListener("click", () => abrirPagina(r));
+    return b;
+  }));
 }
 
 function etiquetaLocal() {
@@ -109,11 +163,19 @@ function etiquetaLocal() {
 reloj.addEventListener("animationend", () => reloj.classList.remove("parpadeo"));
 minutos.addEventListener("input", () => dibujar(minutosElegidos() * 60000, minutosElegidos() * 60000));
 
-select.addEventListener("change", async () => {
-  if (!select.value) return;
-  const nota = await ed.abrir(select.value);
-  editor.disabled = !nota;
-  if (!nota) select.value = ed.ruta ?? "";
+// Nueva página: sin carpeta, va a «Anotador/».
+formPagina.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const nombre = nuevaPagina.value.trim().replace(/\\/g, "/");
+  const ruta = nombre.includes("/") ? nombre : `Anotador/${nombre}`;
+  try {
+    await invoke("crear_nota", { ruta });
+    nuevaPagina.value = "";
+    await refrescarPaginas();
+    await abrirPagina(ruta);
+  } catch (err) {
+    mostrar(err);
+  }
 });
 
 iniciar.addEventListener("click", async () => {
@@ -135,6 +197,8 @@ cancelar.addEventListener("click", async () => {
 
 reto.addEventListener("submit", async (e) => {
   e.preventDefault();
+  retoBoton.disabled = true;
+  if (!retoCodigo.inputMode.startsWith("n")) mostrar("Comprobando tu respuesta…");
   try {
     const ruta = await invoke<string>("resolver_reto", { codigo: retoCodigo.value, etiqueta: etiquetaLocal() });
     retoCodigo.value = "";
@@ -143,7 +207,10 @@ reto.addEventListener("submit", async (e) => {
     mostrar(`Sesión registrada en ${ruta}`);
   } catch (err) {
     mostrar(err);
+    await sincronizar(); // si la IA falló, el reto vuelve a ser la cuenta
     retoCodigo.select();
+  } finally {
+    retoBoton.disabled = false;
   }
 });
 
@@ -151,7 +218,7 @@ export async function montarEstudio() {
   try {
     const v = await invoke<Vista>("estado_estudio");
     pintar(v);
-    if (!v.bloqueado) await refrescarNotas(v);
+    if (!v.bloqueado) await refrescarPaginas();
   } catch (e) {
     mostrar(e);
   }

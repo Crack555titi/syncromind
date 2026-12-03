@@ -184,6 +184,51 @@ impl Gimnasio {
     }
 }
 
+impl Gimnasio {
+    /// Texto compacto de la bitácora (últimos 5 registros por ejercicio) para el coach de IA.
+    pub fn resumen(&self, b: &Boveda) -> Result<String, String> {
+        let bit = self.listar(b)?;
+        if bit.ejercicios.is_empty() {
+            return Ok("(sin ejercicios registrados todavía)".into());
+        }
+        Ok(bit
+            .ejercicios
+            .iter()
+            .map(|e| {
+                let ultimos: Vec<String> = e
+                    .registros
+                    .iter()
+                    .rev()
+                    .take(5)
+                    .rev()
+                    .map(|r| {
+                        format!(
+                            "{}: {}×{}×{} kg = {} kg",
+                            r.fecha,
+                            r.series,
+                            r.reps,
+                            r.peso,
+                            r.tonelaje()
+                        )
+                    })
+                    .collect();
+                format!(
+                    "- {} ({}), objetivo {} kg de tonelaje. Registros: {}",
+                    e.nombre,
+                    e.enfoque,
+                    e.objetivo,
+                    if ultimos.is_empty() {
+                        "ninguno".into()
+                    } else {
+                        ultimos.join("; ")
+                    }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+}
+
 fn buscar<'a>(bit: &'a mut Bitacora, nombre: &str) -> Result<&'a mut Ejercicio, String> {
     bit.ejercicios
         .iter_mut()

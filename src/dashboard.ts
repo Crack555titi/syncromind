@@ -30,13 +30,13 @@ export function topeEje(max: number) {
   return Math.ceil(max / 4 / paso) * paso * 4;
 }
 
-/** Curva suave (Catmull-Rom → Bézier) que pasa por todos los puntos. */
-export function curva(p: [number, number][]) {
+/** Curva suave (Catmull-Rom → Bézier) que pasa por todos los puntos; `suelo` evita que baje del eje 0. */
+export function curva(p: [number, number][], suelo = Infinity) {
   let d = `M${p[0][0]},${p[0][1]}`;
   for (let i = 0; i < p.length - 1; i++) {
     const [a, b, c, e] = [p[i - 1] ?? p[i], p[i], p[i + 1], p[i + 2] ?? p[i + 1]];
-    const c1 = [b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6];
-    const c2 = [c[0] - (e[0] - b[0]) / 6, c[1] - (e[1] - b[1]) / 6];
+    const c1 = [b[0] + (c[0] - a[0]) / 6, Math.min(suelo, b[1] + (c[1] - a[1]) / 6)];
+    const c2 = [c[0] - (e[0] - b[0]) / 6, Math.min(suelo, c[1] - (e[1] - b[1]) / 6)];
     d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${c[0]},${c[1]}`;
   }
   return d;
@@ -66,7 +66,7 @@ function dibujarGrafico(dias: Date[], valores: number[]) {
   $("grafico-ejes").replaceChildren(...ejes, ...etiquetas);
 
   const puntos = valores.map((v, i) => [x(i), y(v)] as [number, number]);
-  const linea = curva(puntos);
+  const linea = curva(puntos, y(0));
   $("grafico-linea").setAttribute("d", linea);
   $("grafico-area").setAttribute("d", `${linea} L${x(6)},${y(0)} L${x(0)},${y(0)} Z`);
   $("grafico-puntos").replaceChildren(

@@ -1,6 +1,7 @@
 // Gimnasio: tarjetas por ejercicio con barra de carga (azul acero) y objetivo de sobrecarga (ámbar).
 // Los datos y su validación viven en Rust; aquí solo se pinta con textContent / atributos (sin HTML).
 import { invoke } from "@tauri-apps/api/core";
+import { consultar } from "./ia";
 
 interface Registro { fecha: string; series: number; reps: number; peso: number }
 interface Ejercicio { nombre: string; enfoque: string; objetivo: number; registros: Registro[] }
@@ -103,6 +104,14 @@ nuevo.addEventListener("submit", async (ev) => {
     objetivo: Number(objetivo.value),
   });
   if (ok) nuevo.reset();
+});
+
+const coach = $<HTMLFormElement>("coach-form");
+coach.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  consultar($("coach-respuesta"), coach.querySelectorAll("button"), "ia_coach", {
+    pregunta: $<HTMLInputElement>("coach-pregunta").value,
+  });
 });
 
 export async function montarGimnasio() {

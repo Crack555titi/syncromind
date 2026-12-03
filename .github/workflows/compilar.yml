@@ -1,0 +1,107 @@
+# Compila SyncroMind para todos los sistemas en la nube de GitHub (repositorio PRIVADO).
+# Se lanza a mano (pestaña Actions → «Compilar» → Run workflow) o al crear una etiqueta v*.
+# Los instaladores quedan como "artifacts" del run. macOS cuenta x10 en los minutos gratis de Actions.
+name: Compilar
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  escritorio:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+            nombre: windows
+          - os: macos-latest
+            args: "--target universal-apple-darwin"
+            nombre: macos
+          - os: ubuntu-22.04
+            args: ""
+            nombre: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.nombre == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - name: Dependencias de Linux
+        if: matrix.nombre == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev
+      - run: npm ci
+      - run: npm test
+      - run: npx tauri build ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: syncromind-${{ matrix.nombre }}
+          path: |
+            src-tauri/target/**/release/bundle/**/*.msi
+            src-tauri/target/**/release/bundle/**/*.exe
+            src-tauri/target/**/release/bundle/**/*.dmg
+            src-tauri/target/**/release/bundle/**/*.deb
+            src-tauri/target/**/release/bundle/**/*.rpm
+            src-tauri/target/**/release/bundle/**/*.AppImage
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - name: NDK
+        run: sdkmanager "ndk;27.2.12479018" && echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android" }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      # APK firmado con la clave de depuración: se instala directamente en el teléfono.
+      - run: npx tauri android build --debug --apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: syncromind-android
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+  ios:
+    # Apple exige un equipo de desarrollador (cuenta de 99 USD/año) para firmar la app.
+    # Guarda tu Team ID en el secreto APPLE_DEVELOPMENT_TEAM del repositorio para activar este paso.
+    runs-on: macos-latest
+    env:
+      APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+    steps:
+      - name: Sin cuenta de Apple Developer
+        if: env.APPLE_DEVELOPMENT_TEAM == ''
+        run: echo "::notice::iOS omitido: falta el secreto APPLE_DEVELOPMENT_TEAM (cuenta de Apple Developer)."
+      - uses: actions/checkout@v4
+        if: env.APPLE_DEVELOPMENT_TEAM != ''
+      - uses: actions/setup-node@v4
+        if: env.APPLE_DEVELOPMENT_TEAM != ''
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.APPLE_DEVELOPMENT_TEAM != ''
+        with: { targets: "aarch64-apple-ios" }
+      - if: env.APPLE_DEVELOPMENT_TEAM != ''
+        run: npm ci && npx tauri ios init && npx tauri ios build
+      - uses: actions/upload-artifact@v4
+        if: env.APPLE_DEVELOPMENT_TEAM != ''
+        with:
+          name: syncromind-ios
+          path: src-tauri/gen/apple/build/**/*.ipa

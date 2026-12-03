@@ -27,6 +27,12 @@ pub struct Nota {
     sha256: String,
 }
 
+impl Nota {
+    pub fn contenido(&self) -> &str {
+        &self.contenido
+    }
+}
+
 /// Acepta solo `carpeta/sub/nota` con letras, dígitos, espacio, `-` y `_`: sin `..`, rutas absolutas ni nombres reservados.
 pub fn validar(rel: &str) -> Result<(), String> {
     let ok = !rel.is_empty()
@@ -95,20 +101,18 @@ fn recorrer(base: &Path, dir: &Path, out: &mut Vec<String>) {
 /// Obtiene la clave AES-256 del llavero del sistema; la crea en el primer uso.
 /// Si ya hay notas cifradas y falta la clave, falla en vez de crear otra (las notas quedarían ilegibles).
 pub fn clave_del_llavero(dir: &Path) -> Result<[u8; 32], String> {
-    let entrada = keyring::Entry::new("SyncroMind", "boveda-aes256").map_err(|e| e.to_string())?;
-    match entrada.get_secret() {
-        Ok(s) => s
+    match crate::secreto::leer("boveda-aes256")? {
+        Some(s) => s
             .try_into()
             .map_err(|_| "La clave de la Bóveda en el llavero está dañada.".to_string()),
-        Err(keyring::Error::NoEntry) => {
+        None => {
             if hay_cifrados(dir) {
                 return Err("Hay notas cifradas pero falta su clave en el llavero del sistema. No se genera otra para no perderlas.".into());
             }
             let k = Aes256Gcm::generate_key(&mut OsRng);
-            entrada.set_secret(&k).map_err(|e| e.to_string())?;
+            crate::secreto::guardar("boveda-aes256", &k)?;
             Ok(k.into())
         }
-        Err(e) => Err(format!("No se pudo leer el llavero del sistema: {e}")),
     }
 }
 
@@ -218,12 +222,42 @@ impl Boveda {
         Boveda::abrir(dir, &[7u8; 32])
     }
 
+    /// Notas que enlazan a `rel` con `[[rel]]` o `[[nombre]]` (como Obsidian, sin distinguir mayúsculas).
+    pub fn enlaces_entrantes(&self, rel: &str) -> Vec<String> {
+        let nombre = rel.rsplit('/').next().unwrap_or(rel);
+        self.listar()
+            .into_iter()
+            .filter(|r| r != rel)
+            .filter(|r| {
+                self.leer(r)
+                    .is_ok_and(|n| enlaza_a(&n.contenido, rel, nombre))
+            })
+            .collect()
+    }
+
     pub fn crear(&self, rel: &str) -> Result<String, String> {
         if self.ruta(rel)?.exists() {
             return Err(format!("Ya existe una nota «{rel}»."));
         }
         self.guardar(rel, "")
     }
+}
+
+/// ¿Contiene `texto` un `[[destino]]`, `[[destino|alias]]` o `[[destino#sección]]` hacia `rel` o `nombre`?
+fn enlaza_a(texto: &str, rel: &str, nombre: &str) -> bool {
+    texto
+        .split("[[")
+        .skip(1)
+        .filter_map(|t| t.split_once("]]"))
+        .any(|(dentro, _)| {
+            let destino = dentro
+                .split(['|', '#'])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            destino == rel.to_lowercase() || destino == nombre.to_lowercase()
+        })
 }
 
 #[cfg(test)]
@@ -275,6 +309,23 @@ mod tests {
         assert!(hay_cifrados(&b.dir), "cuentan para no regenerar la clave");
         fs::write(b.dir.join("_gimnasio.enc"), b"basura-basura-basura").unwrap();
         assert!(b.leer_datos("gimnasio").is_err());
+    }
+
+    #[test]
+    fn enlaces_entrantes_estilo_obsidian() {
+        let b = boveda("enlaces");
+        b.guardar("Rust/Ownership", "# Ownership").unwrap();
+        b.guardar("Diario/Hoy", "Repasé [[ownership|el dueño]] y [[Otra]].")
+            .unwrap();
+        b.guardar("Indice", "Ver [[Rust/Ownership#reglas]]")
+            .unwrap();
+        b.guardar("Suelta", "sin enlaces [[ ]] ni [[Ownershipx]]")
+            .unwrap();
+        assert_eq!(
+            b.enlaces_entrantes("Rust/Ownership"),
+            vec!["Diario/Hoy", "Indice"]
+        );
+        assert!(b.enlaces_entrantes("Indice").is_empty());
     }
 
     #[test]
