@@ -356,6 +356,36 @@ await paso("Bóveda: eliminar nota y carpeta para siempre (aviso, cancelar y con
   return r;
 });
 
+await paso("Bóveda: subrayado, resaltado, fuente y clic derecho → IA sobre la selección", async () => {
+  const r = await js(`
+    $.clic('[data-ruta="E2E/Otra"]');
+    await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra" && !$.q("#editor").disabled, 8000, "nota Otra");
+    $.escribir("#editor", "palabra clave");
+    const e = $.q("#editor");
+    e.setSelectionRange(0, 7); $.clic('#formato [data-envolver="=="]');
+    e.setSelectionRange(e.value.length - 5, e.value.length); $.clic('#formato [data-cierre]');
+    if (e.value !== "==palabra== <u>clave</u>") throw new Error(JSON.stringify(e.value));
+    const f = $.q(".selector-fuente"); f.value = "serif"; f.dispatchEvent(new Event("change"));
+    if (!getComputedStyle(e).fontFamily.includes("Georgia") || localStorage.getItem("syncromind:fuente") !== "serif") throw new Error("fuente no aplicada");
+    f.value = ""; f.dispatchEvent(new Event("change"));
+    await new Promise((r) => setTimeout(r, 1200));
+    $.clic("#modo");
+    await $.esperar(() => $.q("#lectura mark")?.textContent === "palabra" && $.q("#lectura u")?.textContent === "clave", 3000, "resaltado y subrayado en lectura");
+    $.clic("#modo");
+    await $.esperar(() => $.visible("#editor"), 3000, "edición");
+    e.focus(); e.setSelectionRange(2, 9);
+    e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+    await $.esperar(() => $.visible(".menu-ia"), 2000, "menú de IA");
+    [...document.querySelectorAll(".menu-ia .opcion")].find((o) => o.textContent === "Explicar con IA").click();
+    const t = await $.esperar(() => !$.q(".panel-ia .ia-respuesta").classList.contains("pensando") && $.texto(".panel-ia .ia-respuesta"), 180000, "respuesta IA");
+    if (/Ollama no responde|no válida/.test(t)) throw new Error(t);
+    $.q(".panel-ia .carpeta-borrar").click();
+    $.clic('[data-ruta="${NOTA}"]');
+    await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}" && !$.q("#editor").disabled, 8000, "nota Geografia");
+    return "==resaltado==, <u>subrayado</u>, fuente serif; IA: " + t.replace(/\s+/g, " ").slice(0, 50) + "…";`);
+  return r;
+});
+
 for (const [accion, sel] of [["resumir", '.ia-acciones > [data-accion="resumir"]'], ["explicar", '.ia-acciones > [data-accion="explicar"]'], ["preguntas", '.ia-acciones > [data-accion="preguntas"]']]) {
   await paso(`Bóveda IA: ${accion.toUpperCase()}`, async () => js(`
     $.clic('${sel}');
@@ -523,6 +553,32 @@ await paso("Anotador: «+» añade un bloque y abre el menú; eliminar página c
   document.querySelector("dialog.dialogo[open] .boton-critico").click();
   await $.esperar(() => $.texto("#pagina-titulo") === "Sin página" && !document.querySelector('[data-ruta="Anotador/Borrar E2E"]'), 8000, "página eliminada");
   return "bloque añadido con +; página eliminada";`));
+
+await paso("Anotador: resaltar con la burbuja, vista formateada, Ctrl+A dos veces y clic derecho", async () => {
+  await js(`
+    $.clic('[data-ruta="Anotador/Plan E2E"].pagina-enlace');
+    await $.esperar(() => $.texto("#pagina-titulo") === "Plan E2E" && $.q("#bloques .texto")?.isContentEditable, 8000, "Plan E2E");
+    const t = $.q("#bloques > .bloque .texto"); t.focus();
+    const r = document.createRange(); r.selectNodeContents(t); getSelection().removeAllRanges(); getSelection().addRange(r);
+    await $.esperar(() => $.visible(".burbuja"), 2000, "burbuja");
+    $.clic('.burbuja-boton[data-marca="=="]');
+    if (t.textContent !== "==Objetivos==") throw new Error(JSON.stringify(t.textContent));
+    document.querySelectorAll("#bloques > .bloque .texto")[1].focus();
+    await $.esperar(() => $.q("#bloques > .bloque.con-vista .texto-vista mark")?.textContent === "Objetivos", 3000, "vista formateada");`);
+  for (let i = 0; i < 2; i++)
+    for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+  const r = await js(`
+    const todos = document.querySelectorAll("#bloques > .bloque");
+    await $.esperar(() => document.querySelectorAll("#bloques > .bloque.elegido").length === todos.length, 2000, "toda la página elegida");
+    $.q("#bloques").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+    await $.esperar(() => $.visible(".menu-ia"), 2000, "menú de IA");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await new Promise((r) => setTimeout(r, 1200));
+    if (!$.q("#estudio-editor").value.startsWith("# ==Objetivos==")) throw new Error(JSON.stringify($.q("#estudio-editor").value.slice(0, 40)));
+    return todos.length + " bloques elegidos; resaltado guardado";`);
+  await captura("anotador-formato");
+  return r;
+});
 
 await paso("Pomodoro: INICIAR lo vuelve compacto y CANCELAR lo restaura", async () => {
   const r = await js(`

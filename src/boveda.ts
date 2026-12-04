@@ -2,6 +2,8 @@
 // Cifrado y hash ocurren en Rust. El texto se edita como texto plano; la lectura pasa por markdown.ts (saneado).
 import { invoke } from "@tauri-apps/api/core";
 import { confirmar } from "./confirmar";
+import "./fuente";
+import { menuIa } from "./menu-ia";
 import { autocompletarEnlaces, crearEditor } from "./editor";
 import { dibujarGrafo } from "./grafo";
 import { consultar } from "./ia";
@@ -484,14 +486,14 @@ function escribir(ini: number, fin: number, texto: string) {
   document.execCommand("insertText", false, texto);
 }
 
-function envolver(marca: string) {
+function envolver(marca: string, cierre = marca) {
   const { selectionStart: a, selectionEnd: b, value } = editor;
   const sel = value.slice(a, b);
-  if (sel.startsWith(marca) && sel.endsWith(marca) && sel.length >= 2 * marca.length) {
-    escribir(a, b, sel.slice(marca.length, -marca.length)); // quitar
-    return editor.setSelectionRange(a, b - 2 * marca.length);
+  if (sel.startsWith(marca) && sel.endsWith(cierre) && sel.length >= marca.length + cierre.length) {
+    escribir(a, b, sel.slice(marca.length, -cierre.length)); // quitar
+    return editor.setSelectionRange(a, b - marca.length - cierre.length);
   }
-  escribir(a, b, marca + sel + marca);
+  escribir(a, b, marca + sel + cierre);
   editor.setSelectionRange(a + marca.length, b + marca.length);
 }
 
@@ -528,8 +530,8 @@ formato.addEventListener("mousedown", (e) => {
 });
 formato.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
   if (!ed.ruta) return;
-  const { envolver: m, linea, insertar } = b.dataset;
-  if (m) envolver(m);
+  const { envolver: m, cierre, linea, insertar } = b.dataset;
+  if (m) envolver(m, cierre);
   else if (linea) alternarLinea(linea);
   else if (insertar) escribir(editor.selectionStart, editor.selectionEnd, insertar.replace(/\\n/g, "\n"));
 }));
@@ -550,10 +552,18 @@ formatoTag.addEventListener("keydown", (e) => {
 editor.addEventListener("keydown", (e) => {
   if (!e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === "b" || k === "i") {
+  const marca = e.shiftKey ? { h: ["==", "=="] }[k] : { b: ["**", "**"], i: ["*", "*"], u: ["<u>", "</u>"] }[k];
+  if (marca) {
     e.preventDefault();
-    envolver(k === "b" ? "**" : "*");
+    envolver(marca[0], marca[1]);
   }
+});
+
+// Clic derecho sobre una selección: preguntarle a la IA (en edición o en lectura).
+menuIa(editor, () => ed.ruta, () => editor.value.slice(editor.selectionStart, editor.selectionEnd));
+menuIa(lectura, () => ed.ruta, () => {
+  const s = getSelection();
+  return s && lectura.contains(s.anchorNode) ? s.toString() : "";
 });
 
 export function montarBoveda() {

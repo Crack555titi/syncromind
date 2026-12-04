@@ -125,6 +125,8 @@
             </select>
             <button type="button" data-envolver="**" title="Negrita (Ctrl+B)"><b>B</b></button>
             <button type="button" data-envolver="*" title="Cursiva (Ctrl+I)"><i>I</i></button>
+            <button type="button" data-envolver="&lt;u&gt;" data-cierre="&lt;/u&gt;" title="Subrayado (Ctrl+U)"><u>U</u></button>
+            <button type="button" data-envolver="==" title="Resaltar (Ctrl+Shift+H)"><mark>Resaltar</mark></button>
             <button type="button" data-envolver="`" title="Código">&lt;/&gt;</button>
             <button type="button" data-linea="- " title="Lista">• Lista</button>
             <button type="button" data-linea="- [ ] " title="Tarea">☐ Tarea</button>
@@ -133,6 +135,7 @@
 ---
 " title="Separador">―</button>
             <button type="button" data-insertar="[[" title="Enlazar otra nota">[[ Enlace</button>
+            <select class="formato-sel selector-fuente" aria-label="Fuente de letra"></select>
             <input id="formato-tag" class="formato-tag" list="tags-existentes" placeholder="#etiqueta" aria-label="Añadir etiqueta (Enter)" maxlength="60" />
             <datalist id="tags-existentes"></datalist>
           </div>
@@ -189,6 +192,7 @@
         <div class="pagina">
           <div class="pagina-cabecera">
             <div id="pagina-ruta" class="pagina-ruta"></div>
+            <select class="formato-sel selector-fuente" aria-label="Fuente de letra"></select>
             <button id="eliminar-pagina" class="boton boton-chico boton-peligro" type="button" title="Eliminar esta página para siempre" hidden>ELIMINAR</button>
           </div>
           <h1 id="pagina-titulo" class="pagina-titulo">Sin página</h1>

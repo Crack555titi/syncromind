@@ -434,12 +434,18 @@ async fn ia_nota(
     ruta: String,
     accion: String,
     pregunta: Option<String>,
+    seleccion: Option<String>,
 ) -> Result<String, String> {
     if e.bloqueado() {
         return Err(BLOQUEADA.into());
     }
     let nota = b.leer(&ruta)?;
-    let (s, u) = ia::prompt_nota(&accion, nota.contenido(), pregunta.as_deref())?;
+    let (s, u) = ia::prompt_nota(
+        &accion,
+        nota.contenido(),
+        pregunta.as_deref(),
+        seleccion.as_deref(),
+    )?;
     ia.completar(&b, &s, &u, false).await
 }
 

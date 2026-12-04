@@ -17,7 +17,30 @@ const callouts = (md: string) =>
   md.replace(/^> ?\[!(\w+)\] ?(.*)$/gm, (_, v: string, t: string) =>
     `<div class="callout" data-variante="${/^(WARN|WARNING|CAUTION|DANGER)$/i.test(v) ? "WARN" : "NOTE"}">${escapar(t)}</div>`);
 
+// ==resaltado== (como en Obsidian) → <mark>. Subrayado: <u>texto</u> (HTML que DOMPurify permite).
+marked.use({
+  extensions: [{
+    name: "resaltado",
+    level: "inline",
+    start: (src: string) => src.indexOf("=="),
+    tokenizer(src: string) {
+      const m = /^==(?=\S)([^=\n]*?\S)==/.exec(src);
+      if (m) return { type: "resaltado", raw: m[0], text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
+    },
+    renderer(t) {
+      return `<mark>${this.parser.parseInline(t.tokens ?? [])}</mark>`;
+    },
+  }],
+});
+
+const SANEAR = { FORBID_TAGS: ["style", "form", "iframe"], FORBID_ATTR: ["style"] };
+
+/** Una línea (bloque del Anotador) con formato en línea: negrita, cursiva, subrayado, resaltado, código, [[enlaces]]. */
+export function renderizarLinea(texto: string): string {
+  return DOMPurify.sanitize(marked.parseInline(enlacesInternos(texto), { async: false, gfm: true }), SANEAR);
+}
+
 export function renderizar(md: string): string {
   const html = marked.parse(enlacesInternos(callouts(md)), { async: false, gfm: true });
-  return DOMPurify.sanitize(html, { FORBID_TAGS: ["style", "form", "iframe"], FORBID_ATTR: ["style"] });
+  return DOMPurify.sanitize(html, SANEAR);
 }

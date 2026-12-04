@@ -108,3 +108,18 @@ export function unir(props: Propiedades | null, cuerpo: string, crudo?: string):
   const lineas = props.map(([k, v]) => (k === "tags" ? `${k}: [${v.split(",").map((t) => t.trim()).filter(Boolean).join(", ")}]` : `${k}: ${v}`));
   return `---\n${lineas.join("\n")}\n---\n${cuerpo}`;
 }
+
+/** Posición en el texto crudo (con **, ==, <u>…) que corresponde a `visibles` caracteres del texto ya formateado. */
+export function crudoDesde(crudo: string, visibles: number): number {
+  const marca = /\*\*|==|<\/?u>|~~|[*`]/y;
+  let i = 0;
+  let vistos = 0;
+  while (i < crudo.length) {
+    marca.lastIndex = i;
+    const m = marca.exec(crudo);
+    if (m) i += m[0].length;
+    else if (vistos === visibles) break;
+    else (i++, vistos++);
+  }
+  return i;
+}

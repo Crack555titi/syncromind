@@ -1,7 +1,8 @@
 // Editor por bloques al estilo Notion sobre un <textarea> oculto que guarda el Markdown
 // (así reutiliza el autoguardado cifrado de editor.ts). Todo lo editable es contenteditable="plaintext-only":
 // el navegador nunca inserta HTML, ni al pegar. Arriba, las propiedades (frontmatter YAML) como en Notion.
-import { atajo, parsear, separar, serializar, unir, type Bloque, type Propiedades, type Tipo, type Variante } from "./bloques-md";
+import { renderizarLinea } from "./markdown";
+import { atajo, crudoDesde, parsear, separar, serializar, unir, type Bloque, type Propiedades, type Tipo, type Variante } from "./bloques-md";
 
 type Opcion = Tipo | "aviso";
 const MENU: [Opcion, string, string][] = [
@@ -157,7 +158,27 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
         return el;
     }
     el.append(crearTexto(b.texto, PLACEHOLDER[b.tipo] ?? "Escribe '/' para ver los bloques"));
+    pintarVista(el);
     return el;
+  }
+
+  // Formato en línea (**negrita**, ==resaltado==, <u>subrayado</u>…): mientras no se edita el bloque se ve formateado;
+  // al enfocarlo vuelve el texto crudo. Lo que se guarda es siempre el texto crudo.
+  const MARCAS = /\*\*|==|<\/?u>|~~|`|\*\S|\[\[/;
+  function pintarVista(b: HTMLElement) {
+    const t = textoDe(b);
+    if (!t || tipoDe(b) === "codigo") return;
+    const con = MARCAS.test(t.textContent ?? "") && document.activeElement !== t;
+    let v = b.querySelector<HTMLElement>(":scope > .texto-vista");
+    if (con) {
+      if (!v) {
+        v = document.createElement("div");
+        v.className = "texto-vista";
+        t.after(v);
+      }
+      v.innerHTML = renderizarLinea(t.textContent ?? ""); // saneado con DOMPurify
+    }
+    b.classList.toggle("con-vista", con);
   }
 
   function pintarTabla(el: HTMLElement, filas: string[][]) {
@@ -198,6 +219,7 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
   }
 
   function enfocarTexto(t: HTMLElement, pos: number | "fin") {
+    t.closest(".bloque")?.classList.remove("con-vista"); // un elemento oculto no puede recibir el foco
     t.focus();
     const n = t.firstChild ?? t;
     const len = t.textContent?.length ?? 0;
@@ -305,9 +327,130 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
     sincronizar();
   });
 
+  // ---- Vista formateada: clic → editar en ese punto ----
+  raiz.addEventListener("mousedown", (e) => {
+    const v = (e.target as HTMLElement).closest<HTMLElement>(".texto-vista");
+    if (!v || !editable || (e.target as HTMLElement).closest("a")) return;
+    e.preventDefault();
+    const r = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    let visibles = Infinity;
+    if (r && v.contains(r.startContainer)) {
+      const antes = document.createRange();
+      antes.selectNodeContents(v);
+      antes.setEnd(r.startContainer, r.startOffset);
+      visibles = antes.toString().length;
+    }
+    const t = textoDe(v.closest<HTMLElement>(".bloque")!)!;
+    enfocarTexto(t, crudoDesde(t.textContent ?? "", visibles));
+  });
+  raiz.addEventListener("focusin", (e) => (e.target as HTMLElement).classList.contains("texto") && (e.target as HTMLElement).closest(".bloque")?.classList.remove("con-vista"));
+  raiz.addEventListener("focusout", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>(".bloque");
+    if (b && (e.target as HTMLElement).classList.contains("texto")) setTimeout(() => b.isConnected && pintarVista(b));
+  });
+
+  // ---- Formato de la selección: burbuja y atajos (Ctrl+B/I/U, Ctrl+Shift+H) ----
+  function textoSeleccionado() {
+    const s = getSelection();
+    if (!s?.rangeCount || s.isCollapsed) return null;
+    const t = (s.anchorNode instanceof Element ? s.anchorNode : s.anchorNode?.parentElement)?.closest<HTMLElement>(".texto");
+    return t && raiz.contains(t) && t.contains(s.focusNode) ? s : null;
+  }
+  function envolverSeleccion(abre: string, cierra = abre) {
+    const s = textoSeleccionado();
+    if (!s || !editable) return;
+    const txt = s.toString();
+    document.execCommand("insertText", false, abre + txt + cierra); // dispara input → autoguardado
+  }
+  const burbuja = document.createElement("div");
+  burbuja.className = "burbuja";
+  burbuja.setAttribute("role", "toolbar");
+  burbuja.setAttribute("aria-label", "Formato del texto seleccionado");
+  burbuja.hidden = true;
+  for (const [txt, titulo, abre, cierra] of [
+    ["B", "Negrita (Ctrl+B)", "**", "**"], ["I", "Cursiva (Ctrl+I)", "*", "*"], ["U", "Subrayado (Ctrl+U)", "<u>", "</u>"],
+    ["Resaltar", "Resaltar (Ctrl+Shift+H)", "==", "=="], ["</>", "Código", "`", "`"],
+  ]) {
+    const b = boton(txt, "burbuja-boton", () => envolverSeleccion(abre, cierra));
+    b.title = titulo;
+    b.dataset.marca = abre;
+    burbuja.append(b);
+  }
+  document.addEventListener("selectionchange", () => {
+    const s = textoSeleccionado();
+    if (!s || !editable) return void (burbuja.hidden = true);
+    const r = s.getRangeAt(0).getBoundingClientRect();
+    const base = raiz.getBoundingClientRect();
+    burbuja.hidden = false;
+    burbuja.style.top = `${r.top - base.top - burbuja.offsetHeight - 6}px`;
+    burbuja.style.left = `${Math.max(0, r.left - base.left)}px`;
+  });
+
+  // ---- Seleccionar varios bloques (arrastrando de uno a otro, o Ctrl+A dos veces) ----
+  let elegidos: HTMLElement[] = [];
+  let arrastreDesde: HTMLElement | null = null;
+  raiz.tabIndex = -1; // recibe las teclas mientras hay bloques elegidos
+  function soltarBloques() {
+    elegidos.forEach((b) => b.classList.remove("elegido"));
+    elegidos = [];
+  }
+  function elegirBloques(lista: HTMLElement[]) {
+    soltarBloques();
+    elegidos = lista;
+    lista.forEach((b) => b.classList.add("elegido"));
+    getSelection()?.removeAllRanges();
+    burbuja.hidden = true;
+    raiz.focus({ preventScroll: true });
+  }
+  const markdownElegido = () => serializar(elegidos.map(leer));
+  raiz.addEventListener("mousedown", (e) => {
+    soltarBloques();
+    const b = (e.target as HTMLElement).closest<HTMLElement>(".bloque");
+    arrastreDesde = e.button === 0 && b?.parentElement === raiz ? b : null;
+  });
+  raiz.addEventListener("mousemove", (e) => {
+    if (!arrastreDesde || !(e.buttons & 1)) return void (arrastreDesde = null);
+    const b = (e.target as HTMLElement).closest<HTMLElement>(".bloque");
+    if (!b || b.parentElement !== raiz || b === arrastreDesde) return;
+    const lista = bloques();
+    const [i, j] = [lista.indexOf(arrastreDesde), lista.indexOf(b)].sort((x, y) => x - y);
+    elegirBloques(lista.slice(i, j + 1));
+  });
+  document.addEventListener("mouseup", () => (arrastreDesde = null));
+  raiz.addEventListener("keydown", (e) => {
+    if (!elegidos.length || e.target !== raiz) return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && (k === "c" || k === "x")) {
+      e.preventDefault();
+      navigator.clipboard.writeText(markdownElegido()).catch(() => {});
+      if (k === "c" || !editable) return;
+    } else if ((e.ctrlKey || e.metaKey) && k === "a") return void e.preventDefault();
+    else if (!(e.key === "Backspace" || e.key === "Delete") || !editable) return soltarBloques();
+    e.preventDefault();
+    const sig = (elegidos[elegidos.length - 1].nextElementSibling ?? elegidos[0].previousElementSibling) as HTMLElement | null;
+    elegidos.forEach((b) => b.remove());
+    elegidos = [];
+    const destino = sig?.classList.contains("bloque") ? sig : bloques()[0] ?? raiz.insertBefore(crear({ tipo: "p", texto: "" }), raiz.firstChild);
+    enfocar(destino, 0);
+    sincronizar();
+  });
+
   raiz.addEventListener("keydown", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>(".bloque");
     if (!b || !editable || (e.target as HTMLElement).classList.contains("lenguaje")) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      const t = textoDe(b);
+      if (k === "a" && t && (getSelection()?.toString().length ?? 0) >= (t.textContent?.length ?? 0)) {
+        e.preventDefault(); // segundo Ctrl+A: toda la página
+        return elegirBloques(bloques());
+      }
+      const marca = e.shiftKey ? { h: ["==", "=="] }[k] : { b: ["**", "**"], i: ["*", "*"], u: ["<u>", "</u>"] }[k];
+      if (marca) {
+        e.preventDefault();
+        return envolverSeleccion(marca[0], marca[1]);
+      }
+    }
     if (menuBloque) {
       const n = opcionesMenu().length;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -429,7 +572,10 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
   });
 
   raiz.addEventListener("focusout", (e) => {
-    if (!raiz.contains(e.relatedTarget as Node)) cerrarMenu();
+    if (!raiz.contains(e.relatedTarget as Node)) {
+      cerrarMenu();
+      soltarBloques();
+    }
   });
 
   // "+" al pasar el ratón por un bloque: añade uno debajo y abre el menú de tipos (el teclado usa "/").
@@ -474,14 +620,24 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
       pintarProps(s.props);
       const { cuerpo } = s;
       mas.hidden = true;
-      raiz.replaceChildren(...parsear(cuerpo).map(crear), menu, mas);
+      soltarBloques();
+      burbuja.hidden = true;
+      raiz.replaceChildren(...parsear(cuerpo).map(crear), menu, mas, burbuja);
     },
     fijarEditable(si: boolean) {
       editable = si;
       raiz.querySelectorAll<HTMLElement>(".texto").forEach((t) => (t.contentEditable = si ? "plaintext-only" : "false"));
       raiz.querySelectorAll<HTMLInputElement | HTMLButtonElement>(".casilla, .lenguaje, button").forEach((c) => (c.disabled = !si));
       propsEl.querySelectorAll<HTMLInputElement>("input").forEach((i) => (i.disabled = !si || !!crudo));
-      if (!si) cerrarMenu();
+      if (!si) {
+        cerrarMenu();
+        soltarBloques();
+        burbuja.hidden = true;
+      }
+    },
+    /** Texto seleccionado ahora (o el Markdown de los bloques elegidos), para el menú de IA. */
+    seleccion() {
+      return elegidos.length ? markdownElegido() : textoSeleccionado()?.toString() ?? "";
     },
   };
 }

@@ -4,6 +4,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { crearBloques } from "./bloques";
 import { confirmar } from "./confirmar";
+import "./fuente";
+import { menuIa } from "./menu-ia";
 import { crearEditor } from "./editor";
 
 interface Vista {
@@ -50,6 +52,7 @@ const bloques = crearBloques($("bloques"), editor, $("propiedades"));
 const plantilla = $<HTMLSelectElement>("plantilla");
 let bloqueado = false;
 $("bloques").addEventListener("focusout", () => ed.guardar());
+menuIa($("bloques"), () => (bloqueado ? null : ed.ruta), () => bloques.seleccion());
 
 function dibujar(restante: number, tot: number) {
   const s = Math.ceil(Math.max(restante, 0) / 1000);

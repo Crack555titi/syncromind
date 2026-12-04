@@ -60,3 +60,14 @@ for (const raro of [
   assert.equal(unir([["materia", "CAMBIADA"]], r.cuerpo, r.crudo), raro, "frontmatter intacto");
 }
 console.log("bloques self-test OK");
+
+// Clic sobre texto formateado → posición en el crudo
+{
+  const { crudoDesde } = await import("../src/bloques-md.ts");
+  const c = "hola **mundo** y ==resaltado== <u>sub</u>";
+  assert.equal(crudoDesde(c, 0), 0);
+  assert.equal(crudoDesde(c, 5), 7, "dentro de la negrita, tras **");
+  assert.equal(crudoDesde(c, 10), 14, "tras la negrita cerrada");
+  assert.equal(crudoDesde(c, 999), c.length);
+  console.log("crudoDesde OK");
+}
