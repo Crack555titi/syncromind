@@ -759,6 +759,40 @@ await paso("Calendario: valida el enlace, se conecta y aparece en Inicio; descon
   await $.esperar(() => $.texto("#aj-cal-estado") === "Sin conectar.", 5000, "desconectado");
   return "Inicio: " + t.slice(0, 60);`));
 
+await paso("Inicio: metas de estudio con contador, cronómetro y calendario", async () => {
+  const r = await js(`
+    $.ir(""); await $.esperar(() => $.visible("#mes-dias .mes-dia.hoy"), 5000, "calendario");
+    const crear = async (nombre, tipo, objetivo, unidad) => {
+      $.q("#meta-nueva-panel").open = true;
+      $.escribir("#meta-nombre", nombre);
+      $.q("#meta-tipo").value = tipo; $.q("#meta-tipo").dispatchEvent(new Event("change"));
+      $.escribir("#meta-objetivo", String(objetivo));
+      if (unidad) $.escribir("#meta-unidad", unidad);
+      $.enviar("#meta-nueva");
+      await $.esperar(() => [...document.querySelectorAll(".meta strong")].some((s) => s.textContent === nombre), 5000, "meta " + nombre);
+    };
+    await crear("Leer Cálculo", "contador", 300, "páginas");
+    const meta = () => [...document.querySelectorAll(".meta")].find((m) => m.querySelector("strong").textContent === "Leer Cálculo");
+    meta().querySelector(".meta-cuanto").value = "25";
+    meta().querySelector('[aria-label="Sumar páginas"]').click();
+    await $.esperar(() => meta().querySelector(".meta-cifra").textContent.startsWith("25 / 300 páginas"), 5000, "contador");
+    if (!$.q("#mes-dias .mes-dia.hoy").classList.contains("con-avance")) throw new Error("el día no marca avance");
+    await crear("Horas de física", "tiempo", 10);
+    const crono = () => [...document.querySelectorAll(".meta")].find((m) => m.querySelector("strong").textContent === "Horas de física");
+    crono().querySelector('[aria-pressed="false"]').click();
+    await $.esperar(() => crono().querySelector('[aria-pressed="true"]'), 5000, "cronómetro en marcha");
+    await $.esperar(() => crono().querySelector(".meta-crono").textContent >= "00:00:02", 5000, "cronómetro avanza");
+    crono().querySelector('[aria-pressed="true"]').click();
+    await $.esperar(() => crono().querySelector('[aria-pressed="false"]'), 5000, "cronómetro detenido");
+    crono().querySelector(".carpeta-borrar").click();
+    await $.esperar(() => document.querySelector("dialog.dialogo[open]"), 3000, "aviso");
+    document.querySelector("dialog.dialogo[open] .boton-critico").click();
+    await $.esperar(() => !crono(), 5000, "meta eliminada");
+    return meta().querySelector(".meta-cifra").textContent;`);
+  await captura("inicio-metas");
+  return r;
+});
+
 await paso("Dashboard refleja la actividad", async () => {
   const r = await js(`
     $.ir(""); await $.esperar(() => $.texto("#m-sesiones") === "1" && $.texto("#ton-total") !== "0 KG", 8000, "resumen actualizado");

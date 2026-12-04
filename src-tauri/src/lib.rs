@@ -5,6 +5,7 @@ mod gimnasio;
 mod ia;
 mod indice;
 pub mod mcp;
+mod metas;
 mod plantillas;
 mod secreto;
 mod sincro;
@@ -462,10 +463,12 @@ fn extracto(b: &Boveda, ruta: &str, n: usize) -> Option<String> {
 
 /// Chat de la sección IA y de la burbuja: conoce lo que estás estudiando, tus notas recientes y tu calendario.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // cada argumento es parte de la llamada IPC
 async fn ia_chat(
     b: State<'_, Boveda>,
     e: State<'_, Estudio>,
     ia: State<'_, Ia>,
+    m: State<'_, metas::Metas>,
     mensajes: Vec<ia::Mensaje>,
     nota: Option<String>,
     desde: String,
@@ -509,6 +512,11 @@ async fn ia_chat(
             "Próximos eventos de su calendario:\n{}",
             lineas.join("\n")
         ));
+    }
+    if let Ok(v) = m.listar(&b)
+        && !v.is_empty()
+    {
+        ctx.push(format!("Sus metas de estudio:\n{}", metas::resumen(&v)));
     }
     let (s, u) = ia::prompt_chat(&ctx.join("\n\n"), &mensajes)?;
     ia.completar(&b, &s, &u, false).await
@@ -593,6 +601,54 @@ async fn ia_pizarra(
 ) -> Result<String, String> {
     let (s, i) = ia::prompt_pizarra(pregunta.as_deref());
     ia.gemini_archivo(&b, &s, &i, "image/png", &imagen).await
+}
+
+#[tauri::command]
+fn metas_listar(b: State<Boveda>, m: State<metas::Metas>) -> Result<Vec<metas::Meta>, String> {
+    m.listar(&b)
+}
+
+#[tauri::command]
+fn metas_crear(
+    b: State<Boveda>,
+    m: State<metas::Metas>,
+    nombre: String,
+    tipo: metas::Tipo,
+    objetivo: f64,
+    unidad: String,
+    limite: Option<String>,
+) -> Result<Vec<metas::Meta>, String> {
+    m.crear(&b, &nombre, tipo, objetivo, &unidad, limite)
+}
+
+#[tauri::command]
+fn metas_sumar(
+    b: State<Boveda>,
+    m: State<metas::Metas>,
+    id: u64,
+    fecha: String,
+    cantidad: f64,
+) -> Result<Vec<metas::Meta>, String> {
+    m.sumar(&b, id, &fecha, cantidad)
+}
+
+#[tauri::command]
+fn metas_cronometro(
+    b: State<Boveda>,
+    m: State<metas::Metas>,
+    id: u64,
+    fecha: String,
+) -> Result<Vec<metas::Meta>, String> {
+    m.cronometro(&b, id, &fecha)
+}
+
+#[tauri::command]
+fn metas_eliminar(
+    b: State<Boveda>,
+    m: State<metas::Metas>,
+    id: u64,
+) -> Result<Vec<metas::Meta>, String> {
+    m.eliminar(&b, id)
 }
 
 #[tauri::command]
@@ -771,6 +827,7 @@ pub fn run() {
         .manage(sincro::Vinculo::default());
     builder
         .manage(Estudio::default())
+        .manage(metas::Metas::default())
         .manage(Gimnasio::default())
         .manage(Ia::default())
         .setup(|app| {
@@ -806,6 +863,11 @@ pub fn run() {
             ia_voz,
             ia_pizarra,
             calendario_conectado,
+            metas_listar,
+            metas_crear,
+            metas_sumar,
+            metas_cronometro,
+            metas_eliminar,
             calendario_guardar,
             calendario_eventos,
             conexiones,

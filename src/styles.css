@@ -1193,3 +1193,45 @@ mark { color: inherit; background: rgba(77, 118, 161, 0.45); border-radius: 3px;
 .eventos[hidden] { display: none; }
 .evento { display: flex; gap: 1rem; align-items: baseline; padding: 0.6rem 0.9rem; background: var(--tarjeta); border: 1px solid var(--trazo); border-radius: var(--radio); font-size: 0.9rem; }
 .evento-cuando { min-width: 9rem; font-size: 0.75rem; letter-spacing: 0.06em; color: var(--acero); text-transform: uppercase; }
+
+/* ---- Metas de estudio (Inicio) ---- */
+.metas { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 1rem; }
+@media (max-width: 760px) { .metas { grid-template-columns: 1fr; } }
+.tarjeta-metas { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem; background: var(--tarjeta); border: 1px solid var(--trazo); border-radius: var(--radio); min-width: 0; }
+.mes-cabecera { display: flex; align-items: center; justify-content: space-between; }
+.mes-nombre { display: inline-block; font-weight: 600; }
+.mes-nombre::first-letter { text-transform: uppercase; }
+.meta .descanso-barra { flex: none; background: var(--espacio); }
+.mes-dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; text-align: center; }
+.mes-semana { font-size: 0.7rem; opacity: 0.5; padding-bottom: 0.2rem; }
+.mes-dia {
+  position: relative;
+  aspect-ratio: 1;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--texto);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.mes-dia:hover, .mes-dia:focus-visible { outline: none; border-color: var(--trazo); background: var(--estructura); }
+.mes-dia.hoy { color: var(--acero); font-weight: 700; }
+.mes-dia.elegido { border-color: var(--acero); background: var(--acero-suave); }
+.mes-dia.con-avance::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--acero); }
+.mes-dia.con-limite { box-shadow: inset 0 0 0 1px var(--texto); }
+.metas-lista { display: flex; flex-direction: column; gap: 0.6rem; }
+.meta { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.7rem 0.8rem; background: var(--estructura); border: 1px solid var(--trazo); border-radius: 8px; }
+.meta.cumplida { border-color: var(--acero); }
+.meta-cabeza { display: flex; align-items: baseline; gap: 0.6rem; }
+.meta-cabeza strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta-cifra { font-size: 0.75rem; opacity: 0.75; }
+.meta-cabeza .carpeta-borrar { opacity: 0.5; }
+.meta-controles { flex-wrap: wrap; align-items: center; }
+.meta-cuanto { width: 4.5rem; text-align: center; }
+.meta-crono { font: 600 1rem ui-monospace, Consolas, monospace; letter-spacing: 0.05em; }
+.meta-nueva-panel > summary { list-style: none; display: inline-block; cursor: pointer; }
+.meta-nueva-panel > summary::-webkit-details-marker { display: none; }
+.meta-nueva { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
+.meta-nueva #meta-nombre { flex: 1 1 100%; text-align: left; }
+.meta-nueva #meta-objetivo { width: 6rem; }

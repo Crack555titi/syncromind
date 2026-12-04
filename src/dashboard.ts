@@ -1,6 +1,7 @@
 // Dashboard: resumen con datos reales de los tres módulos (sin datos inventados).
 import { invoke } from "@tauri-apps/api/core";
 import { rango } from "./chat";
+import { montarMetas } from "./metas";
 
 interface Registro { fecha: string; series: number; reps: number; peso: number }
 interface Ejercicio { objetivo: number; registros: Registro[] }
@@ -118,6 +119,7 @@ async function pintarEventos() {
 
 export async function montarDashboard() {
   pintarEventos();
+  montarMetas();
   const [notas, bit, est] = await Promise.all([
     intentar<string[]>("listar_notas", []),
     intentar<{ ejercicios: Ejercicio[] }>("gimnasio_listar", { ejercicios: [] }),

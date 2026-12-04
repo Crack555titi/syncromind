@@ -86,6 +86,38 @@
           <span id="m-gim" class="metrica-valor">0/0 objetivos</span>
         </a>
       </nav>
+      <h2 class="seccion seccion-grande">METAS DE ESTUDIO</h2>
+      <div class="metas">
+        <article class="tarjeta-metas mes" aria-label="Calendario de metas">
+          <div class="mes-cabecera">
+            <button id="mes-antes" class="boton boton-chico" type="button" aria-label="Mes anterior">‹</button>
+            <span id="mes-nombre" class="mes-nombre"></span>
+            <button id="mes-despues" class="boton boton-chico" type="button" aria-label="Mes siguiente">›</button>
+          </div>
+          <div id="mes-dias" class="mes-dias" role="grid"></div>
+        </article>
+        <article class="tarjeta-metas">
+          <span id="metas-dia" class="panel-titulo"></span>
+          <div id="metas-lista" class="metas-lista"></div>
+          <details id="meta-nueva-panel" class="meta-nueva-panel">
+            <summary class="boton boton-chico">+ NUEVA META</summary>
+            <form id="meta-nueva" class="meta-nueva">
+              <input id="meta-nombre" class="campo" placeholder="Ej.: Leer «Cálculo I», Estudiar física" maxlength="80" required aria-label="Nombre de la meta" />
+              <select id="meta-tipo" class="campo" aria-label="Tipo de meta">
+                <option value="contador">Contador (páginas, días, ejercicios…)</option>
+                <option value="tiempo">Cronómetro (horas de estudio)</option>
+              </select>
+              <label class="minutos">OBJETIVO <input id="meta-objetivo" class="campo" type="number" min="0.5" step="any" required aria-label="Objetivo" /></label>
+              <input id="meta-unidad" class="campo" placeholder="páginas" maxlength="30" value="páginas" aria-label="Qué cuentas" list="meta-unidades" />
+              <datalist id="meta-unidades"><option value="páginas"><option value="días"><option value="ejercicios"><option value="capítulos"><option value="temas"></datalist>
+              <label class="minutos">HASTA <input id="meta-limite" class="campo" type="date" aria-label="Fecha límite (opcional)" /></label>
+              <button class="boton" type="submit">CREAR</button>
+            </form>
+          </details>
+          <p id="metas-msg" class="aj-estado" role="status"></p>
+        </article>
+      </div>
+
       <h2 id="cal-titulo" class="seccion seccion-grande" hidden>PRÓXIMOS EVENTOS</h2>
       <div id="cal-eventos" class="eventos" hidden></div>
     </main>
