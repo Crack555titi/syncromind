@@ -300,6 +300,62 @@ await paso("Bóveda: candado muestra el SHA-256", async () => {
   return h.slice(0, 26) + "…";
 });
 
+await paso("Bóveda: crear con título + carpeta y barra de formato (título, negrita, lista, #etiqueta)", async () => {
+  const r = await js(`
+    $.escribir("#nueva-carpeta", "E2E/Sub"); $.escribir("#nueva-ruta", "Formato, prueba (1)"); $.enviar("#nueva-nota");
+    await $.esperar(() => $.texto("#nota-titulo") === "E2E/Sub/Formato, prueba (1)" && !$.q("#editor").disabled, 8000, "nota en carpeta");
+    if ($.q("#nueva-carpeta").value) throw new Error("la carpeta no se limpió"); // queda para la próxima? no: se limpia
+    if (!$.visible("#formato")) throw new Error("sin barra de formato");
+    $.escribir("#editor", "hola");
+    const e = $.q("#editor"); e.setSelectionRange(0, 4);
+    $.clic('#formato [data-envolver="**"]');
+    if (e.value !== "**hola**") throw new Error("negrita: " + JSON.stringify(e.value));
+    $.q("#formato-titulo").value = "## "; $.q("#formato-titulo").dispatchEvent(new Event("change"));
+    if (e.value !== "## **hola**") throw new Error("título: " + JSON.stringify(e.value));
+    e.setSelectionRange(e.value.length, e.value.length);
+    $.clic('#formato [data-insertar]:not([data-insertar="[["])');
+    $.clic('#formato [data-linea="- [ ] "]');
+    if (!e.value.endsWith("---\\n- [ ] ")) throw new Error("separador/tarea: " + JSON.stringify(e.value));
+    $.q("#formato-tag").value = "mi tag";
+    $.q("#formato-tag").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    if (!e.value.includes("#mi-tag")) throw new Error("etiqueta: " + JSON.stringify(e.value));
+    await new Promise((r) => setTimeout(r, 1200));
+    await $.esperar(() => [...$.q("#carpetas-existentes").options].some((o) => o.value === "E2E/Sub"), 5000, "carpeta sugerida");
+    return JSON.stringify(e.value);`);
+  await captura("boveda-formato");
+  return r;
+});
+
+await paso("Bóveda: eliminar nota y carpeta para siempre (aviso, cancelar y confirmar)", async () => {
+  const r = await js(`
+    const dlg = () => document.querySelector("dialog.dialogo[open]");
+    $.clic("#eliminar-nota");
+    await $.esperar(dlg, 3000, "aviso");
+    if (!dlg().textContent.includes("para siempre")) throw new Error("el aviso no dice que es para siempre");
+    dlg().querySelector(".boton:not(.boton-critico)").click(); // CANCELAR
+    if (dlg() || $.texto("#nota-titulo") !== "E2E/Sub/Formato, prueba (1)") throw new Error("cancelar borró o no cerró");
+    $.clic("#eliminar-nota");
+    await $.esperar(dlg, 3000, "aviso 2");
+    dlg().querySelector(".boton-critico").click();
+    await $.esperar(() => !document.querySelector('#arbol [data-ruta="E2E/Sub/Formato, prueba (1)"]') && $.q("#eliminar-nota").disabled, 8000, "nota eliminada");
+    for (const n of ["A", "B"]) {
+      $.escribir("#nueva-carpeta", "E2E/Borrar"); $.escribir("#nueva-ruta", n); $.enviar("#nueva-nota");
+      await $.esperar(() => $.texto("#nota-titulo") === "E2E/Borrar/" + n, 8000, "nota " + n);
+    }
+    const sum = [...document.querySelectorAll("#arbol summary")].find((s) => s.querySelector("span")?.textContent === "Borrar");
+    sum.querySelector(".carpeta-borrar").click();
+    await $.esperar(dlg, 3000, "aviso carpeta");
+    if (!dlg().textContent.includes("2 nota(s)")) throw new Error("no cuenta las notas: " + dlg().textContent);
+    dlg().querySelector(".boton-critico").click();
+    await $.esperar(() => ![...document.querySelectorAll("#arbol .nota")].some((b) => b.dataset.ruta.startsWith("E2E/Borrar/")), 8000, "carpeta eliminada");
+    if (!document.querySelector('#arbol [data-ruta="${NOTA}"]')) throw new Error("borró de más");
+    if (!$.q("#editor").disabled) throw new Error("el editor sigue con la nota borrada");
+    $.clic('[data-ruta="${NOTA}"]'); // los pasos de IA que siguen preguntan sobre esta nota
+    await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}" && !$.q("#editor").disabled, 8000, "nota Geografia");
+    return "nota y carpeta (2 notas) eliminadas; cancelar no borra";`);
+  return r;
+});
+
 for (const [accion, sel] of [["resumir", '.ia-acciones > [data-accion="resumir"]'], ["explicar", '.ia-acciones > [data-accion="explicar"]'], ["preguntas", '.ia-acciones > [data-accion="preguntas"]']]) {
   await paso(`Bóveda IA: ${accion.toUpperCase()}`, async () => js(`
     $.clic('${sel}');
@@ -449,6 +505,24 @@ await paso("Anotador: marcar tarea y persistir cifrado", async () => js(`
   await $.esperar(() => $.q("#estudio-editor").value.includes("- [x] Repasar Rust"), 8000, "tarea marcada releída");
   if (!$.q('#bloques .bloque[data-tipo="tarea"]').classList.contains("hecho")) throw new Error("no se ve tachada");
   return "tarea marcada y releída desde disco";`));
+
+await paso("Anotador: «+» añade un bloque y abre el menú; eliminar página con aviso", async () => js(`
+  $.clic('[data-ruta="Anotador/Plan E2E"].pagina-enlace');
+  await $.esperar(() => $.texto("#pagina-titulo") === "Plan E2E" && $.q("#bloques .texto")?.isContentEditable, 8000, "Plan E2E");
+  const antes = document.querySelectorAll("#bloques > .bloque").length;
+  $.q("#bloques > .bloque").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  await $.esperar(() => $.visible("#bloques .bloque-mas"), 2000, "botón +");
+  $.clic("#bloques .bloque-mas");
+  await $.esperar(() => $.visible("#bloques .menu-bloques"), 2000, "menú de bloques");
+  if (document.querySelectorAll("#bloques > .bloque").length !== antes + 1) throw new Error("no añadió el bloque");
+  $.q("#bloques .menu-bloques .opcion").click(); // elige el primer tipo
+  $.escribir("#nueva-pagina-ruta", "Borrar E2E"); $.enviar("#nueva-pagina");
+  await $.esperar(() => $.texto("#pagina-titulo") === "Borrar E2E" && $.visible("#eliminar-pagina"), 8000, "página a borrar");
+  $.clic("#eliminar-pagina");
+  await $.esperar(() => document.querySelector("dialog.dialogo[open]"), 3000, "aviso");
+  document.querySelector("dialog.dialogo[open] .boton-critico").click();
+  await $.esperar(() => $.texto("#pagina-titulo") === "Sin página" && !document.querySelector('[data-ruta="Anotador/Borrar E2E"]'), 8000, "página eliminada");
+  return "bloque añadido con +; página eliminada";`));
 
 await paso("Pomodoro: INICIAR lo vuelve compacto y CANCELAR lo restaura", async () => {
   const r = await js(`

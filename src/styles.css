@@ -974,3 +974,88 @@ body {
   .ej-cabecera { flex-wrap: wrap; }
   .minutos .campo { width: 3.6rem; }
 }
+
+/* ---- Eliminar con aviso ---- */
+.boton-peligro { opacity: 0.7; }
+.boton-peligro:hover:not(:disabled), .boton-peligro:focus-visible { opacity: 1; }
+.dialogo {
+  max-width: 26rem;
+  padding: 1.4rem 1.5rem;
+  color: var(--texto);
+  background: var(--tarjeta);
+  border: 1px solid var(--trazo);
+  border-radius: 10px;
+}
+.dialogo::backdrop { background: rgba(18, 20, 24, 0.75); }
+.dialogo-titulo { margin: 0 0 0.6rem; font-size: 1rem; }
+.dialogo-texto { margin: 0 0 1.2rem; font-size: 0.88rem; line-height: 1.5; opacity: 0.85; }
+.dialogo-botones { justify-content: flex-end; }
+.carpeta > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.carpeta-borrar {
+  padding: 0 0.35rem;
+  font: inherit;
+  color: var(--texto);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+}
+.carpeta:hover .carpeta-borrar, .carpeta-borrar:focus-visible { opacity: 0.6; }
+.carpeta-borrar:hover, .carpeta-borrar:focus-visible { opacity: 1; outline: none; background: var(--estructura); }
+.pagina-cabecera { display: flex; align-items: center; gap: 0.5rem; }
+.pagina-cabecera .pagina-ruta { flex: 1; }
+
+/* ---- Nueva nota: título + carpeta ---- */
+.nueva-nota-doble { flex-wrap: wrap; }
+.nueva-nota-doble #nueva-ruta { flex-basis: 100%; }
+
+/* ---- Barra de formato ---- */
+.formato {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin-bottom: 0.8rem;
+  padding: 0.35rem;
+  background: var(--estructura);
+  border: 1px solid var(--trazo);
+  border-radius: 8px;
+}
+.formato[hidden] { display: none; }
+.formato button, .formato-sel, .formato-tag {
+  padding: 0.3rem 0.55rem;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--texto);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.formato-sel { background: var(--tarjeta); border-color: var(--trazo); }
+.formato-tag { width: 8rem; margin-left: auto; background: var(--tarjeta); border-color: var(--trazo); cursor: text; }
+.formato button:hover, .formato button:focus-visible, .formato-sel:focus-visible, .formato-tag:focus-visible {
+  outline: none;
+  background: var(--tarjeta);
+  border-color: var(--acero);
+}
+
+/* ---- "+" para añadir bloque (Anotador) ---- */
+.bloque-mas {
+  position: absolute;
+  left: -1.8rem;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  font: inherit;
+  line-height: 1;
+  color: var(--texto);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.5;
+}
+.bloque-mas[hidden] { display: none; }
+.bloque-mas:hover { opacity: 1; border-color: var(--trazo); background: var(--tarjeta); }

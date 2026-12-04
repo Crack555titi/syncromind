@@ -432,6 +432,28 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
     if (!raiz.contains(e.relatedTarget as Node)) cerrarMenu();
   });
 
+  // "+" al pasar el ratón por un bloque: añade uno debajo y abre el menú de tipos (el teclado usa "/").
+  let sobre: HTMLElement | null = null;
+  const mas = boton("+", "bloque-mas", () => {
+    if (!sobre || !editable) return;
+    const p = crear({ tipo: "p", texto: "" });
+    sobre.after(p);
+    enfocar(p);
+    abrirMenu(p);
+  });
+  mas.tabIndex = -1;
+  mas.title = "Añadir un bloque debajo";
+  mas.setAttribute("aria-label", mas.title);
+  mas.hidden = true;
+  raiz.addEventListener("mouseover", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>(".bloque");
+    if (!b || b.parentElement !== raiz || !editable) return;
+    sobre = b;
+    mas.style.top = `${b.offsetTop + 2}px`;
+    mas.hidden = false;
+  });
+  raiz.addEventListener("mouseleave", () => (mas.hidden = true));
+
   // Clic en el espacio libre bajo los bloques: seguir escribiendo al final (como Notion).
   raiz.addEventListener("click", (e) => {
     if (e.target !== raiz || !editable) return;
@@ -451,7 +473,8 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
       crudo = s.crudo;
       pintarProps(s.props);
       const { cuerpo } = s;
-      raiz.replaceChildren(...parsear(cuerpo).map(crear), menu);
+      mas.hidden = true;
+      raiz.replaceChildren(...parsear(cuerpo).map(crear), menu, mas);
     },
     fijarEditable(si: boolean) {
       editable = si;

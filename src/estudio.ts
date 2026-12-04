@@ -3,6 +3,7 @@
 // parpadeo ámbar, página al 20 % e ineditable hasta resolver el micro-reto.
 import { invoke } from "@tauri-apps/api/core";
 import { crearBloques } from "./bloques";
+import { confirmar } from "./confirmar";
 import { crearEditor } from "./editor";
 
 interface Vista {
@@ -64,6 +65,7 @@ function pintar(v: Vista) {
   seccion.classList.toggle("bloqueado", v.bloqueado);
   seccion.classList.toggle("activo", v.activo); // Pomodoro compacto mientras corre
   bloqueado = v.bloqueado;
+  eliminarPagina.hidden = !ed.ruta || bloqueado;
   bloques.fijarEditable(!v.bloqueado && !!ed.ruta);
   minutos.disabled = v.activo || v.bloqueado;
   iniciar.hidden = v.activo || v.bloqueado;
@@ -131,6 +133,7 @@ async function abrirPagina(ruta: string) {
   paginaRuta.textContent = actual ? actual.split("/").slice(0, -1).join(" / ") : "";
   paginaTitulo.textContent = actual ? actual.split("/").pop()! : "Sin página";
   $("propiedades").hidden = !actual;
+  eliminarPagina.hidden = !actual || bloqueado;
   bloques.cargar();
   bloques.fijarEditable(!!nota && !bloqueado);
   paginas.querySelectorAll<HTMLButtonElement>(".nota").forEach((b) => b.classList.toggle("activa", b.dataset.ruta === actual));
@@ -227,8 +230,40 @@ reto.addEventListener("submit", async (e) => {
 });
 
 window.addEventListener("syncromind:sincronizado", (e) => {
+  const { recibidas, borradas } = (e as CustomEvent<{ recibidas: string[]; borradas: string[] }>).detail;
   const ruta = ed.ruta;
-  if (ruta && !ed.sucio && !bloqueado && (e as CustomEvent<{ recibidas: string[] }>).detail.recibidas.includes(ruta)) abrirPagina(ruta);
+  if (ruta && borradas.includes(ruta)) cerrarPagina();
+  else if (ruta && !ed.sucio && !bloqueado && recibidas.includes(ruta)) abrirPagina(ruta);
+  if (!bloqueado && !seccion.hidden) refrescarPaginas().catch(mostrar);
+});
+
+const eliminarPagina = $<HTMLButtonElement>("eliminar-pagina");
+
+function cerrarPagina() {
+  ed.cerrar();
+  paginaVacia.hidden = false;
+  paginaRuta.textContent = "";
+  paginaTitulo.textContent = "Sin página";
+  $("propiedades").hidden = true;
+  eliminarPagina.hidden = true;
+  bloques.cargar();
+  bloques.fijarEditable(false);
+}
+
+eliminarPagina.addEventListener("click", async () => {
+  const ruta = ed.ruta;
+  if (!ruta || bloqueado) return;
+  const ok = await confirmar(`¿Eliminar «${ruta.split("/").pop()}»?`,
+    "Se perderá para siempre, junto con todas sus versiones anteriores, y no se puede deshacer. Si tienes dispositivos vinculados, también se borrará en ellos.");
+  if (!ok) return;
+  try {
+    cerrarPagina();
+    await ed.guardar(); // espera un guardado en curso para que no vuelva a crear la página
+    await invoke("eliminar_nota", { ruta });
+    await refrescarPaginas();
+  } catch (err) {
+    mostrar(err);
+  }
 });
 
 export async function montarEstudio() {

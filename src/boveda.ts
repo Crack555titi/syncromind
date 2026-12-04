@@ -1,6 +1,7 @@
 // Bóveda al estilo Obsidian: explorador plegable con búsqueda, edición/lectura, [[enlaces]] y enlaces entrantes.
 // Cifrado y hash ocurren en Rust. El texto se edita como texto plano; la lectura pasa por markdown.ts (saneado).
 import { invoke } from "@tauri-apps/api/core";
+import { confirmar } from "./confirmar";
 import { autocompletarEnlaces, crearEditor } from "./editor";
 import { dibujarGrafo } from "./grafo";
 import { consultar } from "./ia";
@@ -33,6 +34,11 @@ const cifrado = $("cifrado");
 const error = $("error");
 const form = $<HTMLFormElement>("nueva-nota");
 const nuevaRuta = $<HTMLInputElement>("nueva-ruta");
+const nuevaCarpeta = $<HTMLInputElement>("nueva-carpeta");
+const eliminarNota = $<HTMLButtonElement>("eliminar-nota");
+const formato = $("formato");
+const formatoTitulo = $<HTMLSelectElement>("formato-titulo");
+const formatoTag = $<HTMLInputElement>("formato-tag");
 
 let rutas: string[] = [];
 const cerradas = new Set<string>(); // carpetas plegadas por el usuario
@@ -84,6 +90,7 @@ function fijarModo(lectura_: boolean) {
   modo.textContent = leyendo ? "EDITAR" : "LEER";
   modo.setAttribute("aria-pressed", String(leyendo));
   editor.hidden = leyendo;
+  formato.hidden = leyendo || !ed.ruta;
   lectura.hidden = !leyendo;
   if (leyendo) lectura.innerHTML = renderizar(editor.value); // saneado con DOMPurify
   salirDeVersion();
@@ -100,6 +107,8 @@ async function abrir(ruta: string) {
   iaBotones.forEach((b) => (b.disabled = !nota));
   iaRespuesta.hidden = true;
   modo.disabled = !nota;
+  eliminarNota.disabled = !nota;
+  formato.hidden = !nota || leyendo;
   actualizarConteo();
   if (!nota) return;
   marcarIntegra(nota.sha256);
@@ -138,6 +147,7 @@ async function pintarConexiones(ruta: string) {
 async function pintarEtiquetas() {
   try {
     const lista = await invoke<[string, number][]>("etiquetas");
+    $("tags-existentes").replaceChildren(...lista.map(([tag]) => new Option(`#${tag}`)));
     etiquetasEl.replaceChildren(...(lista.length ? lista.map(([tag, n]) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -252,7 +262,20 @@ function pintar(nodo: Carpeta, prefijo = ""): HTMLUListElement {
       det.addEventListener("toggle", () => (det.open ? cerradas.delete(ruta) : cerradas.add(ruta)));
       const sum = document.createElement("summary");
       sum.className = "carpeta";
-      sum.textContent = nombre;
+      const n = document.createElement("span");
+      n.textContent = nombre;
+      const borrar = document.createElement("button");
+      borrar.type = "button";
+      borrar.className = "carpeta-borrar";
+      borrar.textContent = "×";
+      borrar.title = `Eliminar la carpeta «${ruta}»`;
+      borrar.setAttribute("aria-label", borrar.title);
+      borrar.addEventListener("click", (e) => {
+        e.preventDefault(); // no plegar la carpeta
+        e.stopPropagation();
+        borrarCarpeta(ruta);
+      });
+      sum.append(n, borrar);
       det.append(sum, pintar(valor, ruta + "/"));
       li.append(det);
     }
@@ -279,6 +302,8 @@ function pintarArbol() {
 async function refrescarArbol() {
   try {
     rutas = await invoke<string[]>("listar_notas");
+    const carpetas = new Set(rutas.flatMap((r) => r.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
+    $("carpetas-existentes").replaceChildren(...[...carpetas].sort().map((c) => new Option(c)));
     pintarArbol();
     pintarEtiquetas();
   } catch (e) {
@@ -368,10 +393,13 @@ editor.addEventListener("input", () => {
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const ruta = nuevaRuta.value.trim().replace(/\\/g, "/");
+  const carpeta = nuevaCarpeta.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const titulo = nuevaRuta.value.trim().replace(/\\/g, "/");
+  const ruta = carpeta ? `${carpeta}/${titulo}` : titulo;
   try {
     await invoke<string>("crear_nota", { ruta });
     nuevaRuta.value = "";
+    nuevaCarpeta.value = "";
     await refrescarArbol();
     await abrir(ruta);
   } catch (err) {
@@ -396,8 +424,136 @@ $("ia-form").addEventListener("submit", (e) => {
 });
 
 window.addEventListener("syncromind:sincronizado", (e) => {
+  const { recibidas, borradas } = (e as CustomEvent<{ recibidas: string[]; borradas: string[] }>).detail;
   const ruta = ed.ruta;
-  if (ruta && !ed.sucio && (e as CustomEvent<{ recibidas: string[] }>).detail.recibidas.includes(ruta)) abrir(ruta);
+  if (ruta && borradas.includes(ruta)) cerrarNota(); // la borraron en el otro dispositivo
+  else if (ruta && !ed.sucio && recibidas.includes(ruta)) abrir(ruta);
+  if (!vista.hidden) refrescarArbol();
+});
+
+// ---- Eliminar para siempre (con aviso) ----
+function cerrarNota() {
+  ed.cerrar();
+  tituloNota.textContent = "Selecciona o crea una nota";
+  tituloInline.textContent = "";
+  [modo, eliminarNota, ...iaBotones].forEach((b) => (b.disabled = true));
+  formato.hidden = true;
+  cifrado.hidden = true;
+  ocultarCandado();
+  fijarModo(false);
+  actualizarConteo();
+  [salientes, enlaces, menciones, versiones].forEach((el) => el.replaceChildren());
+  grafo.replaceChildren();
+}
+
+const AVISO = "Se perderá para siempre, junto con todas sus versiones anteriores, y no se puede deshacer. Si tienes dispositivos vinculados, también se borrará en ellos.";
+
+eliminarNota.addEventListener("click", async () => {
+  const ruta = ed.ruta;
+  if (!ruta || !(await confirmar(`¿Eliminar «${ruta.split("/").pop()}»?`, AVISO))) return;
+  try {
+    cerrarNota();
+    await ed.guardar(); // espera un guardado en curso para que no vuelva a crear la nota
+    await invoke("eliminar_nota", { ruta });
+  } catch (e) {
+    mostrarError(e);
+  }
+  await refrescarArbol();
+});
+
+async function borrarCarpeta(carpeta: string) {
+  const n = rutas.filter((r) => r.startsWith(carpeta + "/")).length;
+  if (!(await confirmar(`¿Eliminar la carpeta «${carpeta}»?`, `Se eliminarán ${n} nota(s). ${AVISO}`))) return;
+  try {
+    if (ed.ruta?.startsWith(carpeta + "/")) {
+      cerrarNota();
+      await ed.guardar();
+    }
+    await invoke<number>("eliminar_carpeta", { carpeta });
+  } catch (e) {
+    mostrarError(e);
+  }
+  await refrescarArbol();
+}
+
+// ---- Barra de formato: Markdown sin tener que saberlo ----
+/** Reemplaza [ini, fin) por `texto` como si se tecleara (deja deshacer con Ctrl+Z y dispara el autoguardado). */
+function escribir(ini: number, fin: number, texto: string) {
+  editor.focus();
+  editor.setSelectionRange(ini, fin);
+  document.execCommand("insertText", false, texto);
+}
+
+function envolver(marca: string) {
+  const { selectionStart: a, selectionEnd: b, value } = editor;
+  const sel = value.slice(a, b);
+  if (sel.startsWith(marca) && sel.endsWith(marca) && sel.length >= 2 * marca.length) {
+    escribir(a, b, sel.slice(marca.length, -marca.length)); // quitar
+    return editor.setSelectionRange(a, b - 2 * marca.length);
+  }
+  escribir(a, b, marca + sel + marca);
+  editor.setSelectionRange(a + marca.length, b + marca.length);
+}
+
+/** Líneas que toca la selección: [inicio, fin). */
+function lineas() {
+  const { selectionStart: a, selectionEnd: b, value } = editor;
+  const ini = value.lastIndexOf("\n", a - 1) + 1;
+  const f = value.indexOf("\n", b);
+  return [ini, f < 0 ? value.length : f] as const;
+}
+
+/** Pone o quita `prefijo` en cada línea seleccionada (lista, tarea, cita). */
+function alternarLinea(prefijo: string) {
+  const [ini, fin] = lineas();
+  const ls = editor.value.slice(ini, fin).split("\n");
+  const todas = ls.every((l) => l.startsWith(prefijo));
+  const nuevo = ls.map((l) => (todas ? l.slice(prefijo.length) : prefijo + l.replace(/^(- \[[ x]\] |- |> )/, ""))).join("\n");
+  escribir(ini, fin, nuevo);
+}
+
+function estiloTitulo(prefijo: string) {
+  const [ini, fin] = lineas();
+  escribir(ini, fin, editor.value.slice(ini, fin).split("\n").map((l) => prefijo + l.replace(/^#{1,6} /, "")).join("\n"));
+}
+
+function reflejarTitulo() {
+  const [ini] = lineas();
+  const m = editor.value.slice(ini).match(/^(#{1,3}) /);
+  formatoTitulo.value = m ? m[1] + " " : "";
+}
+
+formato.addEventListener("mousedown", (e) => {
+  if ((e.target as HTMLElement).closest("button")) e.preventDefault(); // conserva la selección del editor
+});
+formato.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
+  if (!ed.ruta) return;
+  const { envolver: m, linea, insertar } = b.dataset;
+  if (m) envolver(m);
+  else if (linea) alternarLinea(linea);
+  else if (insertar) escribir(editor.selectionStart, editor.selectionEnd, insertar.replace(/\\n/g, "\n"));
+}));
+formatoTitulo.addEventListener("change", () => ed.ruta && estiloTitulo(formatoTitulo.value));
+for (const ev of ["keyup", "mouseup"]) editor.addEventListener(ev, reflejarTitulo);
+
+formatoTag.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const tag = formatoTag.value.trim().replace(/^#+/, "").replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_/-]/gu, "");
+  formatoTag.value = "";
+  if (!tag || !ed.ruta) return;
+  const pos = editor.selectionEnd;
+  const antes = editor.value[pos - 1];
+  escribir(pos, pos, `${antes && !/\s/.test(antes) ? " " : ""}#${tag} `);
+});
+
+editor.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "b" || k === "i") {
+    e.preventDefault();
+    envolver(k === "b" ? "**" : "*");
+  }
 });
 
 export function montarBoveda() {

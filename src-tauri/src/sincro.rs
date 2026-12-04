@@ -238,6 +238,9 @@ enum Peticion {
         ts: u64,
         notas: Vec<Entrada>,
         gimnasio: Bitacora,
+        /// Notas borradas en el celular (ruta, ms) para borrarlas también aquí.
+        #[serde(default)]
+        borradas: Vec<(String, u64)>,
     },
     Subir {
         ts: u64,
@@ -252,6 +255,8 @@ enum Respuesta {
         quiero: Vec<String>,
         para_ti: Vec<NotaViaje>,
         gimnasio: Bitacora,
+        #[serde(default)]
+        borradas: Vec<(String, u64)>,
     },
     Subido {
         escritas: usize,
@@ -320,13 +325,24 @@ pub fn atender(b: &Boveda, g: &Gimnasio, secreto: &[u8], cuerpo: &[u8]) -> Optio
     let respuesta = (|| -> Result<Respuesta, String> {
         Ok(match peticion {
             Peticion::Manifiesto {
-                notas, gimnasio, ..
+                notas,
+                gimnasio,
+                borradas,
+                ..
             } => {
-                let (quiero, enviar) = planificar(&b.manifiesto(), &notas);
+                b.aplicar_borradas(&borradas)?;
+                let (mut quiero, enviar) = planificar(&b.manifiesto(), &notas);
+                // No pedir lo que aquí se borró después de su última edición: no debe resucitar.
+                let mias = b.borradas();
+                quiero.retain(|r| {
+                    let mtime = notas.iter().find(|n| &n.ruta == r).map_or(0, |n| n.mtime);
+                    !mias.iter().any(|(x, t)| x == r && *t >= mtime)
+                });
                 Respuesta::Plan {
                     quiero,
                     para_ti: notas_de(b, &enviar)?,
                     gimnasio: g.fusionar(b, gimnasio)?,
+                    borradas: mias,
                 }
             }
             Peticion::Subir { notas, .. } => Respuesta::Subido {
@@ -342,6 +358,8 @@ pub fn atender(b: &Boveda, g: &Gimnasio, secreto: &[u8], cuerpo: &[u8]) -> Optio
 pub struct Resumen {
     pub recibidas: Vec<String>,
     pub enviadas: usize,
+    /// Notas que se borraron aquí porque se borraron en el otro dispositivo.
+    pub borradas: Vec<String>,
 }
 
 /// Lado que inicia (el celular). `enviar` manda bytes cifrados y devuelve la respuesta (red real o pruebas).
@@ -368,16 +386,19 @@ where
         ts: ahora_ms(),
         notas: b.manifiesto(),
         gimnasio: g.listar(b)?,
+        borradas: b.borradas(),
     };
-    let (quiero, para_ti, gimnasio) = match vuelta(enviar(ida(&manifiesto)).await?)? {
+    let (quiero, para_ti, gimnasio, borradas_pc) = match vuelta(enviar(ida(&manifiesto)).await?)? {
         Respuesta::Plan {
             quiero,
             para_ti,
             gimnasio,
-        } => (quiero, para_ti, gimnasio),
+            borradas,
+        } => (quiero, para_ti, gimnasio, borradas),
         Respuesta::Error { mensaje } => return Err(format!("La PC respondió: {mensaje}")),
         Respuesta::Subido { .. } => return Err("Respuesta inesperada de la PC.".into()),
     };
+    let borradas = b.aplicar_borradas(&borradas_pc)?;
     let recibidas = escribir_notas(b, &para_ti)?;
     g.fusionar(b, gimnasio)?;
     let mut enviadas = 0;
@@ -395,6 +416,7 @@ where
     Ok(Resumen {
         recibidas,
         enviadas,
+        borradas,
     })
 }
 
@@ -790,6 +812,25 @@ mod tests {
             versiones.contains(&"editado en la PC".to_string()),
             "nada se pierde: {versiones:?}"
         );
+
+        // Borrar en el celular → se borra en la PC; borrar en la PC → se borra en el celular. Nada resucita.
+        cel.eliminar("Ideas/Celular").unwrap();
+        pc.eliminar("Rust/Ownership").unwrap();
+        let enviar = |cuerpo: Vec<u8>| {
+            let r = atender(&pc, &gpc, &secreto, &cuerpo).ok_or("403".to_string());
+            async move { r }
+        };
+        let r = sincronizar(&cel, &gcel, &secreto, enviar).await.unwrap();
+        assert_eq!(r.borradas, vec!["Rust/Ownership"]);
+        assert!(
+            pc.leer("Ideas/Celular").is_err(),
+            "el borrado del celular llega a la PC"
+        );
+        assert!(
+            cel.leer("Rust/Ownership").is_err(),
+            "el borrado de la PC llega al celular"
+        );
+        assert!(pc.listar().is_empty() && cel.listar().is_empty());
 
         // Código equivocado: la PC no responde nada útil.
         let otro = nuevo_secreto();

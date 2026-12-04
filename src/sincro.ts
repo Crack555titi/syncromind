@@ -2,7 +2,7 @@
 // Si llegan cambios, avisa con el evento "syncromind:sincronizado" para que las vistas se refresquen.
 import { invoke } from "@tauri-apps/api/core";
 
-export interface Resumen { recibidas: string[]; enviadas: number }
+export interface Resumen { recibidas: string[]; enviadas: number; borradas: string[] }
 export interface EstadoSincro {
   servidor: boolean;
   escuchando: boolean;
@@ -21,7 +21,7 @@ let enCurso: Promise<Resumen> | null = null;
 export function sincronizar(): Promise<Resumen> {
   enCurso ??= invoke<Resumen>("sincro_ahora")
     .then((r) => {
-      if (r.recibidas.length || r.enviadas) window.dispatchEvent(new CustomEvent("syncromind:sincronizado", { detail: r }));
+      if (r.recibidas.length || r.enviadas || r.borradas.length) window.dispatchEvent(new CustomEvent("syncromind:sincronizado", { detail: r }));
       return r;
     })
     .finally(() => (enCurso = null));

@@ -74,6 +74,20 @@ fn crear_nota(
     }
 }
 
+/// Elimina una nota para siempre (y sus versiones). Se propaga a los dispositivos vinculados.
+#[tauri::command]
+fn eliminar_nota(b: State<Boveda>, e: State<Estudio>, ruta: String) -> Result<(), String> {
+    libre(&e)?;
+    b.eliminar(&ruta)
+}
+
+/// Elimina una carpeta con todas sus notas, para siempre. Devuelve cuántas notas se borraron.
+#[tauri::command]
+fn eliminar_carpeta(b: State<Boveda>, e: State<Estudio>, carpeta: String) -> Result<usize, String> {
+    libre(&e)?;
+    b.eliminar_carpeta(&carpeta)
+}
+
 #[tauri::command]
 fn listar_plantillas(b: State<Boveda>, e: State<Estudio>) -> Result<Vec<String>, String> {
     libre(&e)?;
@@ -596,6 +610,8 @@ pub fn run() {
             guardar_nota,
             crear_nota,
             listar_plantillas,
+            eliminar_nota,
+            eliminar_carpeta,
             conexiones,
             etiquetas,
             buscar_notas,

@@ -37,6 +37,14 @@ export function crearEditor(el: HTMLTextAreaElement, on: { guardado(sha: string)
     /** Hay cambios escritos que todavía no se guardaron. */
     get sucio() { return sucio; },
     guardar,
+    /** Olvida la nota abierta sin guardarla (se eliminó). Tras esto, `await guardar()` espera a que acabe un guardado en curso. */
+    cerrar() {
+      clearTimeout(temporizador);
+      sucio = false;
+      actual = null;
+      el.value = "";
+      el.disabled = true;
+    },
     /** Abre `ruta`; devuelve null si no se pudo guardar la anterior o leer la nueva (el error ya se notificó). */
     async abrir(ruta: string): Promise<Nota | null> {
       await guardar();

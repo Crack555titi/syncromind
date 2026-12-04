@@ -77,21 +77,29 @@ fn ahora_ms() -> u64 {
 }
 
 /// Acepta solo `carpeta/sub/nota` con letras, dígitos, espacio, `-` y `_`: sin `..`, rutas absolutas ni nombres reservados.
+/// Títulos libres como en Obsidian (puntos, comas, paréntesis, acentos…), salvo lo que rompe archivos o enlaces:
+/// `< > : " \ | ? * [ ] # ^`, controles, `.`/`..`, empezar o terminar con punto o espacio y nombres reservados de Windows.
 pub fn validar(rel: &str) -> Result<(), String> {
+    const PROHIBIDOS: &[char] = &['<', '>', ':', '"', '\\', '|', '?', '*', '[', ']', '#', '^'];
     let ok = !rel.is_empty()
         && rel.len() <= 200
         && rel.split('/').all(|c| {
+            let base = c.split('.').next().unwrap_or(c).trim_end().to_uppercase();
             !c.is_empty()
                 && c.trim() == c
-                && c.chars()
-                    .all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_'))
-                && !RESERVADOS_WIN.contains(&c.to_uppercase().as_str())
+                && !c.starts_with('.')
+                && !c.ends_with('.')
+                && c.chars().count() <= 100
+                && !c
+                    .chars()
+                    .any(|ch| ch.is_control() || PROHIBIDOS.contains(&ch))
+                && !RESERVADOS_WIN.contains(&base.as_str())
         });
     if ok {
         Ok(())
     } else {
         Err(format!(
-            "Ruta no válida: «{rel}». Usa carpeta/nota con letras, números, espacios, - o _."
+            "Ruta no válida: «{rel}». El título no puede llevar < > : \" \\ | ? * [ ] # ^ ni empezar o terminar con punto."
         ))
     }
 }
@@ -342,6 +350,79 @@ impl Boveda {
             return Err(format!("Ya existe una nota «{rel}»."));
         }
         self.escribir(rel, contenido)
+    }
+
+    // ---------- Eliminar (para siempre) y registro de borrados para la sincronización ----------
+
+    /// Rutas borradas con la hora del borrado (ms): así otro dispositivo no las devuelve al sincronizar.
+    pub fn borradas(&self) -> Vec<(String, u64)> {
+        self.leer_datos("borradas")
+            .ok()
+            .flatten()
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .unwrap_or_default()
+    }
+
+    /// Une borrados (el más reciente por ruta) y los guarda; se conservan los últimos 2.000.
+    pub fn registrar_borradas(&self, nuevas: &[(String, u64)]) -> Result<(), String> {
+        let mut todas = self.borradas();
+        for (r, t) in nuevas {
+            match todas.iter_mut().find(|(x, _)| x == r) {
+                Some((_, v)) => *v = (*v).max(*t),
+                None => todas.push((r.clone(), *t)),
+            }
+        }
+        todas.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+        todas.truncate(2000);
+        self.guardar_datos(
+            "borradas",
+            &serde_json::to_vec(&todas).map_err(|e| e.to_string())?,
+        )
+    }
+
+    /// Borra la nota y sus versiones anteriores, sin papelera. `registrar` = anotarlo para sincronizar.
+    fn borrar_archivos(&self, rel: &str) -> Result<(), String> {
+        fs::remove_file(self.ruta(rel)?)
+            .map_err(|e| format!("No se pudo eliminar «{rel}»: {e}"))?;
+        let _ = fs::remove_dir_all(self.dir_historial(rel)?);
+        Ok(())
+    }
+
+    pub fn eliminar(&self, rel: &str) -> Result<(), String> {
+        self.borrar_archivos(rel)?;
+        self.registrar_borradas(&[(rel.to_string(), ahora_ms())])
+    }
+
+    /// Elimina todas las notas dentro de `carpeta/` (y sus subcarpetas). Devuelve cuántas.
+    pub fn eliminar_carpeta(&self, carpeta: &str) -> Result<usize, String> {
+        validar(carpeta)?;
+        let prefijo = format!("{carpeta}/");
+        let rutas: Vec<String> = self
+            .listar()
+            .into_iter()
+            .filter(|r| r.starts_with(&prefijo))
+            .collect();
+        let ahora = ahora_ms();
+        for r in &rutas {
+            self.borrar_archivos(r)?;
+        }
+        self.registrar_borradas(&rutas.iter().map(|r| (r.clone(), ahora)).collect::<Vec<_>>())?;
+        let _ = fs::remove_dir_all(self.dir.join(carpeta)); // carpetas vacías que queden
+        Ok(rutas.len())
+    }
+
+    /// Aplica borrados que llegan de otro dispositivo: solo si aquí la nota no se editó después.
+    pub fn aplicar_borradas(&self, lista: &[(String, u64)]) -> Result<Vec<String>, String> {
+        let mut aplicadas = Vec::new();
+        for (r, t) in lista {
+            validar(r)?;
+            if self.ruta(r)?.exists() && self.mtime(r) <= *t {
+                self.borrar_archivos(r)?;
+                aplicadas.push(r.clone());
+            }
+        }
+        self.registrar_borradas(lista)?;
+        Ok(aplicadas)
     }
 
     /// Todas las notas legibles con su texto y antigüedad en días.
@@ -608,6 +689,51 @@ mod tests {
     }
 
     #[test]
+    fn eliminar_para_siempre_y_registrar() {
+        let b = boveda("eliminar");
+        b.guardar("Diario/Lunes", "uno").unwrap();
+        b.guardar(
+            "Diario/Lunes",
+            "uno con mucho más texto para forzar versión",
+        )
+        .unwrap();
+        b.guardar("Diario/Sub/Martes", "dos").unwrap();
+        b.guardar("Otra", "tres").unwrap();
+        assert!(!b.historial("Diario/Lunes").is_empty());
+        b.eliminar("Otra").unwrap();
+        assert!(b.leer("Otra").is_err());
+        assert_eq!(b.eliminar_carpeta("Diario").unwrap(), 2);
+        assert!(b.listar().is_empty());
+        assert!(
+            b.historial("Diario/Lunes").is_empty(),
+            "las versiones también se van"
+        );
+        let borradas: Vec<String> = b.borradas().into_iter().map(|(r, _)| r).collect();
+        assert!(
+            borradas.contains(&"Otra".into()) && borradas.contains(&"Diario/Sub/Martes".into())
+        );
+        assert!(b.eliminar("Nada").is_err());
+        assert!(b.eliminar_carpeta("../x").is_err());
+    }
+
+    #[test]
+    fn borrado_remoto_no_pisa_una_edicion_posterior() {
+        let b = boveda("borrado-remoto");
+        b.guardar("vieja", "x").unwrap();
+        b.guardar("nueva", "y").unwrap();
+        let antes = b.mtime("nueva") - 1; // borrado anterior a la última edición de «nueva»
+        let despues = b.mtime("vieja") + 1;
+        let aplicadas = b
+            .aplicar_borradas(&[("vieja".into(), despues), ("nueva".into(), antes)])
+            .unwrap();
+        assert_eq!(aplicadas, vec!["vieja"]);
+        assert!(
+            b.leer("nueva").is_ok(),
+            "editada después del borrado: se queda"
+        );
+    }
+
+    #[test]
     fn crear_no_sobrescribe() {
         let b = boveda("crear");
         b.guardar("n", "texto").unwrap();
@@ -618,11 +744,39 @@ mod tests {
     #[test]
     fn rechaza_rutas_peligrosas() {
         for r in [
-            "", "../fuera", "a/../b", "/abs", "C:\\x", "a//b", "a/", " a", "nota.md", "con", "a\\b",
+            "",
+            "../fuera",
+            "a/../b",
+            "/abs",
+            "C:\\x",
+            "a//b",
+            "a/",
+            " a",
+            "con",
+            "CON.txt",
+            "a\\b",
+            ".history/x",
+            "nota.",
+            "a/./b",
+            "x[[y]]",
+            "x#y",
+            "x|y",
+            "x?",
+            "x*",
+            "<x>",
+            "x\ty",
         ] {
             assert!(validar(r).is_err(), "debería rechazar «{r}»");
         }
-        for r in ["nota", "Gimnasio/Semana 1", "año_2026/día-3"] {
+        for r in [
+            "nota",
+            "Gimnasio/Semana 1",
+            "año_2026/día-3",
+            "nota.md",
+            "Clase 2.0, intro (parte 1)",
+            "¡Hola! Ideas & planes",
+            "C++ y Rust",
+        ] {
             assert!(validar(r).is_ok(), "debería aceptar «{r}»");
         }
     }
