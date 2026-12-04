@@ -1,6 +1,6 @@
 [package]
 name = "syncromind"
-version = "0.3.1"
+version = "0.3.2"
 description = "SyncroMind: ecosistema local-first mente-cuerpo"
 edition = "2024"
 
