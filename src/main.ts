@@ -40,3 +40,15 @@ window.addEventListener("syncromind:sincronizado", enrutar); // llegaron cambios
 enrutar();
 buscarActualizacion();
 iniciarSincronizacionAutomatica();
+
+// Ctrl+A nunca selecciona toda la app: dentro de un campo selecciona su texto (lo hace el navegador);
+// en un texto de lectura (nota, respuesta de la IA) solo ese texto; en el resto, nada.
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "a" || e.defaultPrevented) return;
+  const t = e.target as HTMLElement;
+  if (t.closest("input, textarea, [contenteditable='true'], [contenteditable='plaintext-only']")) return;
+  e.preventDefault();
+  const nodo = getSelection()?.anchorNode;
+  const lectura = (nodo instanceof Element ? nodo : nodo?.parentElement)?.closest(".lectura, .chat-msg, .ia-respuesta, .texto-vista");
+  if (lectura) getSelection()?.selectAllChildren(lectura);
+});

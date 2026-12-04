@@ -1,4 +1,4 @@
-// Prueba de punta a punta de la app NATIVA (backend real: cifrado, llavero, bloqueo, Ollama), sin ratón:
+// Prueba de punta a punta de la app NATIVA (backend real: cifrado, llavero, Ollama), sin ratón:
 // abre SyncroMind con la depuración de WebView2 y pulsa todos los botones por el protocolo de DevTools (CDP).
 // Usa una carpeta de datos aparte (identificador com.syncromind.prueba) que se borra al empezar.
 // Uso: node scripts/e2e.mjs [carpeta-capturas]     (por defecto e2e-capturas/)
@@ -139,6 +139,8 @@ const HECHO = "La capital de Francia es París. París está a orillas del río 
 
 // =================== Pruebas ===================
 await js(`await $.esperar(() => document.readyState === "complete")`);
+
+await espera(3000); // con la compilación en caché la ventana abre antes de que Vite termine y recarga la página
 
 await paso("Dashboard carga sin datos", async () => {
   await js(`$.ir(""); await $.esperar(() => $.texto("#ton-total") === "0 KG", 10000, "total 0 KG")`);
@@ -596,58 +598,20 @@ await paso("Pomodoro: INICIAR lo vuelve compacto y CANCELAR lo restaura", async 
   return r;
 });
 
-await paso("Pomodoro: bloque de 1 min termina en bloqueo", async () => {
+await paso("Pomodoro: al terminar parpadea, registra la sesión y se sigue escribiendo", async () => {
   await js(`$.clic("#iniciar"); await $.esperar(() => $.visible("#cancelar"), 3000, "bloque en curso");`);
   await captura("pomodoro-compacto");
-  return js(`
-    await $.esperar(() => $.q("#vista-estudio").classList.contains("bloqueado"), 75000, "bloqueo");
-    if ($.q("#bloques .texto").isContentEditable) throw new Error("la página sigue editable");
-    const o = getComputedStyle($.q(".pagina-area")).opacity;
-    return o === "0.2" ? "página al 20 %, ineditable" : "opacidad " + o;`);
-});
-
-await paso("MCP: durante el bloqueo la IA externa no lee la Bóveda", async () => {
-  const [, r] = mcp(["listar_notas", {}]);
-  const t = textoMcp(r);
-  if (!t.error || !t.texto.includes("bloqueada")) throw new Error(JSON.stringify(t));
-  return t.texto;
-});
-
-await paso("Bloqueo: Bóveda y Gimnasio rechazan cambios", async () => js(`
-  $.ir("#boveda"); await $.esperar(() => $.visible("#vista-boveda"));
-  $.escribir("#nueva-ruta", "E2E/Durante bloqueo"); $.enviar("#nueva-nota");
-  await $.esperar(() => $.texto("#error").startsWith("Bóveda bloqueada"), 5000, "Bóveda bloqueada");
-  $.ir("#gimnasio"); await $.esperar(() => $.visible("#vista-gimnasio"));
-  $.escribir("#ej-nombre", "Remo"); $.escribir("#ej-objetivo", "100"); $.enviar("#nuevo-ejercicio");
-  await $.esperar(() => $.texto("#gim-msg").startsWith("Bóveda bloqueada"), 5000, "Gimnasio bloqueado");
-  return "ambos bloqueados";`));
-
-await paso("Pomodoro: la IA convierte el reto en pregunta de repaso", async () => {
   const r = await js(`
-    $.ir("#estudio"); await $.esperar(() => $.visible("#vista-estudio"));
-    await $.esperar(() => $.q("#reto-codigo").inputMode === "text", 180000, "pregunta de la IA");
-    return $.texto("#reto-texto");`);
-  await captura("pomodoro-reto-ia");
-  return r;
-});
-
-await paso("Pomodoro: respuesta incorrecta no desbloquea", async () => js(`
-  $.escribir("#reto-codigo", "banana"); $.enviar("#reto");
-  const m = await $.esperar(() => /incorrecta|no responde/.test($.texto("#estudio-msg")) && $.texto("#estudio-msg"), 180000, "veredicto");
-  if (!$.q("#vista-estudio").classList.contains("bloqueado")) throw new Error("se desbloqueó con una respuesta incorrecta");
-  return m;`));
-
-await paso("Pomodoro: respuesta correcta desbloquea y registra la sesión", async () => {
-  const r = await js(`
-    // Si la IA cayó, el reto vuelve a ser la cuenta: se resuelve leyéndola.
-    if ($.q("#reto-codigo").inputMode === "numeric") {
-      const [, a, b] = $.texto("#reto-texto").match(/(\\d+) × (\\d+)/);
-      $.escribir("#reto-codigo", String(a * b));
-    } else $.escribir("#reto-codigo", "París, a orillas del río Sena");
-    $.enviar("#reto");
-    return await $.esperar(() => $.texto("#estudio-msg").startsWith("Sesión registrada") && $.texto("#estudio-msg"), 180000, "desbloqueo");`);
-  await captura("pomodoro-desbloqueado");
-  return r;
+    const m = await $.esperar(() => $.texto("#estudio-msg").startsWith("Sesión registrada") && $.texto("#estudio-msg"), 75000, "registro de la sesión");
+    if (!$.visible("#iniciar")) throw new Error("no volvió al reposo");
+    if (!$.q("#bloques .texto").isContentEditable) throw new Error("la página quedó ineditable");
+    const s = await window.__TAURI_INTERNALS__.invoke("leer_nota", { ruta: m.replace("Sesión registrada en ", "") });
+    if (!s.contenido.includes("duracion_minutos: 1")) throw new Error("registro: " + s.contenido);
+    return m;`);
+  const [, t] = mcp(["listar_notas", {}]);
+  if (textoMcp(t).error) throw new Error("MCP: " + JSON.stringify(textoMcp(t)));
+  await captura("pomodoro-terminado");
+  return r + " · MCP sigue leyendo";
 });
 
 await paso("Sincronización WiFi: código de 6 dígitos que cambia cada 30 s, vínculo y código falso", async () => {
@@ -814,6 +778,37 @@ await paso("Plantillas eliminadas no reaparecen", async () => js(`
   $.ir("#boveda"); await new Promise((r) => setTimeout(r, 1500));
   if ([...document.querySelectorAll("#arbol .nota")].some((b) => b.dataset.ruta.startsWith("_plantillas/"))) throw new Error("volvieron a aparecer");
   return "siguen eliminadas";`));
+
+await paso("Ctrl+A no selecciona toda la app, solo el texto que editas", async () => {
+  const ctrlA = async () => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 }); };
+  await js(`$.ir("#boveda"); await $.esperar(() => $.visible("#vista-boveda")); document.activeElement?.blur(); getSelection().removeAllRanges();`);
+  await ctrlA();
+  const fuera = await js(`return getSelection().toString().length`);
+  if (fuera) throw new Error("seleccionó la app: " + fuera + " caracteres");
+  await js(`$.clic('[data-ruta="${NOTA}"]'); await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}" && !$.q("#editor").disabled, 8000, "nota"); $.q("#editor").focus();`);
+  await ctrlA();
+  const r = await js(`const e = $.q("#editor"); return e.selectionStart === 0 && e.selectionEnd === e.value.length && e.value.length > 0;`);
+  if (!r) throw new Error("no seleccionó el texto de la nota");
+  return "fuera de un campo: nada; en la nota: toda la nota";
+});
+
+await paso("Anotador: con el ratón real, el «+» aparece y se puede alcanzar", async () => {
+  const pos = await js(`
+    $.ir("#estudio"); await $.esperar(() => $.visible("#vista-estudio"));
+    $.clic('[data-ruta="Anotador/Plan E2E"].pagina-enlace');
+    await $.esperar(() => $.texto("#pagina-titulo") === "Plan E2E" && $.q("#bloques .texto")?.isContentEditable, 8000, "Plan E2E");
+    const b = $.q("#bloques > .bloque").getBoundingClientRect();
+    return { x: b.left + 40, y: b.top + 14 };`);
+  const mover = (x, y) => cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await mover(pos.x, pos.y);
+  for (let x = pos.x; x >= pos.x - 62; x -= 6) await mover(x, pos.y); // camino hasta el «+», pasando por el borde
+  const r = await js(`
+    await new Promise((r) => setTimeout(r, 200));
+    if (!$.visible("#bloques .bloque-mas")) throw new Error("el + desapareció antes de alcanzarlo");
+    return document.elementFromPoint(${pos.x - 62}, ${pos.y})?.className;`);
+  if (r !== "bloque-mas") throw new Error("bajo el ratón hay: " + r);
+  return "el + sigue visible bajo el ratón";
+});
 
 await paso("Sin errores en la consola", async () => {
   if (erroresConsola.length) throw new Error(erroresConsola.slice(0, 3).join(" | "));

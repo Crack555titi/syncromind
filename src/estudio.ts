@@ -1,6 +1,5 @@
-// Anotador estilo Notion (páginas + editor por bloques) con Pomodoro. El tiempo y el bloqueo los decide Rust;
-// aquí solo se dibuja. El Pomodoro se encoge a un widget al activarse y vuelve grande al bloquearse:
-// parpadeo ámbar, página al 20 % e ineditable hasta resolver el micro-reto.
+// Anotador estilo Notion (páginas + editor por bloques) con Pomodoro. El tiempo lo lleva Rust; aquí solo se dibuja.
+// El Pomodoro se encoge a un widget al activarse; al terminar parpadea en ámbar y registra la sesión en «Sesiones/».
 import { invoke } from "@tauri-apps/api/core";
 import { crearBloques } from "./bloques";
 import { confirmar } from "./confirmar";
@@ -14,9 +13,6 @@ interface Vista {
   restante_ms: number;
   total_ms: number;
   activo: boolean;
-  bloqueado: boolean;
-  reto: string | null;
-  reto_ia: boolean;
   nota: string | null;
 }
 
@@ -35,26 +31,19 @@ const tiempo = $("tiempo");
 const minutos = $<HTMLInputElement>("minutos");
 const iniciar = $<HTMLButtonElement>("iniciar");
 const cancelar = $<HTMLButtonElement>("cancelar");
-const reto = $<HTMLFormElement>("reto");
-const retoTexto = $("reto-texto");
-const retoCodigo = $<HTMLInputElement>("reto-codigo");
-const retoBoton = reto.querySelector<HTMLButtonElement>("button")!;
 const msg = $("estudio-msg");
 
 const CIRC = 2 * Math.PI * 54;
 let fin = 0;
 let total = 1;
 let tic: number | undefined;
-let preGuardado = false;
-let bloqueadoAntes = false;
 
 const mostrar = (texto: unknown) => (msg.textContent = texto ? String(texto) : "");
 const ed = crearEditor(editor, { guardado: () => mostrar(""), error: mostrar });
 const bloques = crearBloques($("bloques"), editor, $("propiedades"));
 const plantilla = $<HTMLSelectElement>("plantilla");
-let bloqueado = false;
 $("bloques").addEventListener("focusout", () => ed.guardar());
-menuIa($("bloques"), () => (bloqueado ? null : ed.ruta), () => bloques.seleccion(), () => bloques.capturar());
+menuIa($("bloques"), () => ed.ruta, () => bloques.seleccion(), () => bloques.capturar());
 
 // Pizarra: reemplaza la página mientras está abierta.
 const pizarraBoton = $<HTMLButtonElement>("pizarra-boton");
@@ -79,65 +68,34 @@ function minutosElegidos() {
 }
 
 function pintar(v: Vista) {
-  seccion.classList.toggle("bloqueado", v.bloqueado);
   seccion.classList.toggle("activo", v.activo); // Pomodoro compacto mientras corre
-  bloqueado = v.bloqueado;
-  eliminarPagina.hidden = !ed.ruta || bloqueado;
-  bloques.fijarEditable(!v.bloqueado && !!ed.ruta);
-  minutos.disabled = v.activo || v.bloqueado;
-  iniciar.hidden = v.activo || v.bloqueado;
+  minutos.disabled = v.activo;
+  iniciar.hidden = v.activo;
   cancelar.hidden = !v.activo;
-  reto.hidden = !v.bloqueado;
-  retoTexto.textContent = v.reto ?? "";
-  // Pregunta de repaso de la IA: respuesta libre; cuenta aritmética: código numérico.
-  retoCodigo.inputMode = v.reto_ia ? "text" : "numeric";
-  retoCodigo.placeholder = v.reto_ia ? "Tu respuesta" : "Código";
-  retoCodigo.classList.toggle("respuesta-libre", v.reto_ia);
-  const recienBloqueado = v.bloqueado && !bloqueadoAntes;
-  bloqueadoAntes = v.bloqueado;
-  if (recienBloqueado) {
-    reloj.classList.add("parpadeo"); // una sola vez, en ámbar
-    retoCodigo.focus();
-    if (!v.reto_ia && v.nota) prepararRetoIa();
-  }
-
   clearInterval(tic);
   if (v.activo) {
     total = v.total_ms;
     fin = performance.now() + v.restante_ms;
-    preGuardado = false;
     tic = window.setInterval(avanzar, 250);
     dibujar(v.restante_ms, total);
-  } else if (v.bloqueado) dibujar(0, 1);
-  else dibujar(minutosElegidos() * 60000, minutosElegidos() * 60000);
-}
-
-/** Pide a la IA una pregunta de repaso sobre la nota; si no responde, se queda la cuenta. */
-async function prepararRetoIa() {
-  mostrar("Preparando una pregunta de repaso sobre tu nota…");
-  try {
-    pintar(await invoke<Vista>("preparar_reto_ia"));
-  } catch {
-    /* la cuenta aritmética sigue siendo válida */
-  }
-  mostrar("");
+  } else dibujar(minutosElegidos() * 60000, minutosElegidos() * 60000);
 }
 
 async function avanzar() {
   const restante = fin - performance.now();
-  if (restante < 1500 && !preGuardado) {
-    preGuardado = true;
-    ed.guardar(); // guarda antes de que Rust bloquee la Bóveda
-  }
   if (restante > 0) return dibujar(restante, total);
   clearInterval(tic);
   dibujar(0, total);
+  reloj.classList.add("parpadeo"); // una sola vez, en ámbar
   await sincronizar();
 }
 
+/** Lee el estado y, si un bloque acaba de terminar, lo registra en «Sesiones/». */
 async function sincronizar() {
   try {
     pintar(await invoke<Vista>("estado_estudio"));
+    const ruta = await invoke<string | null>("terminar_estudio", { etiqueta: etiquetaLocal() });
+    if (ruta) mostrar(`Sesión registrada en ${ruta}`);
   } catch (e) {
     mostrar(e);
   }
@@ -151,9 +109,9 @@ async function abrirPagina(ruta: string) {
   paginaRuta.textContent = actual ? actual.split("/").slice(0, -1).join(" / ") : "";
   paginaTitulo.textContent = actual ? actual.split("/").pop()! : "Sin página";
   $("propiedades").hidden = !actual;
-  eliminarPagina.hidden = !actual || bloqueado;
+  eliminarPagina.hidden = !actual;
   bloques.cargar();
-  bloques.fijarEditable(!!nota && !bloqueado);
+  bloques.fijarEditable(!!nota);
   paginas.querySelectorAll<HTMLButtonElement>(".nota").forEach((b) => b.classList.toggle("activa", b.dataset.ruta === actual));
   if (nota) (document.querySelector<HTMLElement>("#bloques .texto") ?? null)?.focus();
 }
@@ -228,31 +186,12 @@ cancelar.addEventListener("click", async () => {
   }
 });
 
-reto.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  retoBoton.disabled = true;
-  if (!retoCodigo.inputMode.startsWith("n")) mostrar("Comprobando tu respuesta…");
-  try {
-    const ruta = await invoke<string>("resolver_reto", { codigo: retoCodigo.value, etiqueta: etiquetaLocal() });
-    retoCodigo.value = "";
-    await sincronizar();
-    await ed.guardar(); // reintenta lo que no se pudo guardar durante el bloqueo
-    mostrar(`Sesión registrada en ${ruta}`);
-  } catch (err) {
-    mostrar(err);
-    await sincronizar(); // si la IA falló, el reto vuelve a ser la cuenta
-    retoCodigo.select();
-  } finally {
-    retoBoton.disabled = false;
-  }
-});
-
 window.addEventListener("syncromind:sincronizado", (e) => {
   const { recibidas, borradas } = (e as CustomEvent<{ recibidas: string[]; borradas: string[] }>).detail;
   const ruta = ed.ruta;
   if (ruta && borradas.includes(ruta)) cerrarPagina();
-  else if (ruta && !ed.sucio && !bloqueado && recibidas.includes(ruta)) abrirPagina(ruta);
-  if (!bloqueado && !seccion.hidden) refrescarPaginas().catch(mostrar);
+  else if (ruta && !ed.sucio && recibidas.includes(ruta)) abrirPagina(ruta);
+  if (!seccion.hidden) refrescarPaginas().catch(mostrar);
 });
 
 const eliminarPagina = $<HTMLButtonElement>("eliminar-pagina");
@@ -271,7 +210,7 @@ function cerrarPagina() {
 
 eliminarPagina.addEventListener("click", async () => {
   const ruta = ed.ruta;
-  if (!ruta || bloqueado) return;
+  if (!ruta) return;
   const ok = await confirmar(`¿Eliminar «${ruta.split("/").pop()}»?`,
     "Se perderá para siempre, junto con todas sus versiones anteriores, y no se puede deshacer. Si tienes dispositivos vinculados, también se borrará en ellos.");
   if (!ok) return;
@@ -286,11 +225,6 @@ eliminarPagina.addEventListener("click", async () => {
 });
 
 export async function montarEstudio() {
-  try {
-    const v = await invoke<Vista>("estado_estudio");
-    pintar(v);
-    if (!v.bloqueado) await refrescarPaginas();
-  } catch (e) {
-    mostrar(e);
-  }
+  await sincronizar(); // registra un bloque que terminó mientras estabas en otra sección
+  await refrescarPaginas().catch(mostrar);
 }

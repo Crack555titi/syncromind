@@ -11,24 +11,10 @@ mod secreto;
 mod sincro;
 
 use boveda::{Boveda, Conexiones, Nota, Version};
-use estudio::{Estudio, Verificacion, Vista};
+use estudio::{Estudio, Vista};
 use gimnasio::{Bitacora, Gimnasio, Serie};
 use ia::Ia;
 use tauri::{Manager, State};
-
-/// Carpeta de datos de la app (para la marca de bloqueo que lee el servidor MCP).
-struct Datos(std::path::PathBuf);
-
-const BLOQUEADA: &str = "Bóveda bloqueada: resuelve el micro-reto en Estudio.";
-
-/// Durante el bloqueo del Pomodoro no se lee ni se escribe la Bóveda.
-fn libre(e: &Estudio) -> Result<(), String> {
-    if e.bloqueado() {
-        Err(BLOQUEADA.into())
-    } else {
-        Ok(())
-    }
-}
 
 #[tauri::command]
 fn listar_notas(b: State<Boveda>) -> Vec<String> {
@@ -36,23 +22,12 @@ fn listar_notas(b: State<Boveda>) -> Vec<String> {
 }
 
 #[tauri::command]
-fn leer_nota(b: State<Boveda>, e: State<Estudio>, ruta: String) -> Result<Nota, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
-    }
+fn leer_nota(b: State<Boveda>, ruta: String) -> Result<Nota, String> {
     b.leer(&ruta)
 }
 
 #[tauri::command]
-fn guardar_nota(
-    b: State<Boveda>,
-    e: State<Estudio>,
-    ruta: String,
-    contenido: String,
-) -> Result<String, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
-    }
+fn guardar_nota(b: State<Boveda>, ruta: String, contenido: String) -> Result<String, String> {
     b.guardar(&ruta, &contenido)
 }
 
@@ -60,12 +35,10 @@ fn guardar_nota(
 #[tauri::command]
 fn crear_nota(
     b: State<Boveda>,
-    e: State<Estudio>,
     ruta: String,
     plantilla: Option<String>,
     fecha: Option<String>,
 ) -> Result<String, String> {
-    libre(&e)?;
     match plantilla {
         Some(p) => {
             let titulo = indice::nombre(&ruta).to_string();
@@ -78,44 +51,34 @@ fn crear_nota(
 
 /// Elimina una nota para siempre (y sus versiones). Se propaga a los dispositivos vinculados.
 #[tauri::command]
-fn eliminar_nota(b: State<Boveda>, e: State<Estudio>, ruta: String) -> Result<(), String> {
-    libre(&e)?;
+fn eliminar_nota(b: State<Boveda>, ruta: String) -> Result<(), String> {
     b.eliminar(&ruta)
 }
 
 /// Elimina una carpeta con todas sus notas, para siempre. Devuelve cuántas notas se borraron.
 #[tauri::command]
-fn eliminar_carpeta(b: State<Boveda>, e: State<Estudio>, carpeta: String) -> Result<usize, String> {
-    libre(&e)?;
+fn eliminar_carpeta(b: State<Boveda>, carpeta: String) -> Result<usize, String> {
     b.eliminar_carpeta(&carpeta)
 }
 
 #[tauri::command]
-fn listar_plantillas(b: State<Boveda>, e: State<Estudio>) -> Result<Vec<String>, String> {
-    libre(&e)?;
+fn listar_plantillas(b: State<Boveda>) -> Result<Vec<String>, String> {
     plantillas::listar(&b)
 }
 
 #[tauri::command]
-fn conexiones(b: State<Boveda>, e: State<Estudio>, ruta: String) -> Result<Conexiones, String> {
-    libre(&e)?;
+fn conexiones(b: State<Boveda>, ruta: String) -> Result<Conexiones, String> {
     b.conexiones(&ruta)
 }
 
 #[tauri::command]
-fn etiquetas(b: State<Boveda>, e: State<Estudio>) -> Result<Vec<(String, usize)>, String> {
-    libre(&e)?;
+fn etiquetas(b: State<Boveda>) -> Result<Vec<(String, usize)>, String> {
     Ok(b.etiquetas())
 }
 
 /// Búsqueda avanzada: `#tag`, `"frase exacta"`, `dias:N` y palabras.
 #[tauri::command]
-fn buscar_notas(
-    b: State<Boveda>,
-    e: State<Estudio>,
-    consulta: String,
-) -> Result<Vec<String>, String> {
-    libre(&e)?;
+fn buscar_notas(b: State<Boveda>, consulta: String) -> Result<Vec<String>, String> {
     if consulta.len() > 500 {
         return Err("Consulta demasiado larga.".into());
     }
@@ -123,35 +86,18 @@ fn buscar_notas(
 }
 
 #[tauri::command]
-fn historial_nota(
-    b: State<Boveda>,
-    e: State<Estudio>,
-    ruta: String,
-) -> Result<Vec<Version>, String> {
-    libre(&e)?;
+fn historial_nota(b: State<Boveda>, ruta: String) -> Result<Vec<Version>, String> {
     boveda::validar(&ruta)?;
     Ok(b.historial(&ruta))
 }
 
 #[tauri::command]
-fn leer_version(
-    b: State<Boveda>,
-    e: State<Estudio>,
-    ruta: String,
-    id: u64,
-) -> Result<String, String> {
-    libre(&e)?;
+fn leer_version(b: State<Boveda>, ruta: String, id: u64) -> Result<String, String> {
     b.leer_version(&ruta, id)
 }
 
 #[tauri::command]
-fn restaurar_version(
-    b: State<Boveda>,
-    e: State<Estudio>,
-    ruta: String,
-    id: u64,
-) -> Result<String, String> {
-    libre(&e)?;
+fn restaurar_version(b: State<Boveda>, ruta: String, id: u64) -> Result<String, String> {
     b.restaurar(&ruta, id)
 }
 
@@ -161,26 +107,28 @@ fn estado_estudio(e: State<Estudio>) -> Vista {
 }
 
 #[tauri::command]
-fn iniciar_estudio(
-    e: State<Estudio>,
-    d: State<Datos>,
-    nota: Option<String>,
-    minutos: u64,
-) -> Result<Vista, String> {
-    let v = e.iniciar(nota, minutos)?;
-    let fin = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |t| t.as_millis() as u64)
-        + minutos * 60_000;
-    mcp::marcar_bloqueo(&d.0, fin); // las IAs externas tampoco leen la Bóveda durante el bloqueo
-    Ok(v)
+fn iniciar_estudio(e: State<Estudio>, nota: Option<String>, minutos: u64) -> Result<Vista, String> {
+    e.iniciar(nota, minutos)
 }
 
 #[tauri::command]
-fn cancelar_estudio(e: State<Estudio>, d: State<Datos>) -> Result<Vista, String> {
-    let v = e.cancelar()?;
-    mcp::quitar_bloqueo(&d.0);
-    Ok(v)
+fn cancelar_estudio(e: State<Estudio>) -> Vista {
+    e.cancelar()
+}
+
+/// Registra en `Sesiones/` el bloque que acaba de terminar (si hay uno). `etiqueta` = fecha y hora locales.
+#[tauri::command]
+fn terminar_estudio(
+    b: State<Boveda>,
+    e: State<Estudio>,
+    etiqueta: String,
+) -> Result<Option<String>, String> {
+    let Some(sesion) = e.tomar_terminada() else {
+        return Ok(None);
+    };
+    let ruta = format!("Sesiones/Estudio {etiqueta}");
+    b.guardar(&ruta, &sesion.registro())?;
+    Ok(Some(ruta))
 }
 
 // ---------- Sincronización por WiFi ----------
@@ -358,89 +306,16 @@ fn mcp_comando() -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Al bloquearse, intenta convertir la cuenta aritmética en una pregunta de repaso sobre la nota estudiada.
-/// Si no hay nota o la IA no responde, se queda la cuenta: el bloqueo nunca depende de la IA.
-#[tauri::command]
-async fn preparar_reto_ia(
-    b: State<'_, Boveda>,
-    e: State<'_, Estudio>,
-    ia: State<'_, Ia>,
-) -> Result<Vista, String> {
-    let Some((id, nota)) = e.reto_pendiente_ia() else {
-        return Ok(e.ver());
-    };
-    if let Ok(n) = b.leer(&nota) {
-        let (s, u) = ia::prompt_reto(n.contenido());
-        if let Some((p, r)) = ia
-            .completar(&b, &s, &u, true)
-            .await
-            .ok()
-            .and_then(|t| ia::parse_reto(&t))
-        {
-            e.mejorar(id, p, r);
-        }
-    }
-    Ok(e.ver())
-}
-
-/// Verifica el reto (código exacto o respuesta juzgada por la IA); si es correcto levanta el bloqueo
-/// y registra la sesión en `Sesiones/`. `etiqueta` es la fecha local de la interfaz; la valida la Bóveda.
-#[tauri::command]
-async fn resolver_reto(
-    b: State<'_, Boveda>,
-    e: State<'_, Estudio>,
-    ia: State<'_, Ia>,
-    d: State<'_, Datos>,
-    codigo: String,
-    etiqueta: String,
-) -> Result<String, String> {
-    let id = match e.verificacion()? {
-        Verificacion::Codigo { id, codigo: c } if c == codigo.trim() => id,
-        Verificacion::Codigo { .. } => return Err("Código incorrecto.".into()),
-        Verificacion::Ia {
-            id,
-            pregunta,
-            esperada,
-        } => {
-            let (s, u) = ia::prompt_juicio(&pregunta, &esperada, &codigo);
-            match ia
-                .completar(&b, &s, &u, true)
-                .await
-                .ok()
-                .and_then(|t| ia::parse_juicio(&t))
-            {
-                Some(true) => id,
-                Some(false) => {
-                    return Err("Respuesta incorrecta. Repasa la nota e inténtalo de nuevo.".into());
-                }
-                None => {
-                    e.degradar(id);
-                    return Err("La IA no responde: resuelve la cuenta para desbloquear.".into());
-                }
-            }
-        }
-    };
-    let sesion = e.cerrar(id)?;
-    mcp::quitar_bloqueo(&d.0);
-    let ruta = format!("Sesiones/Estudio {etiqueta}");
-    b.guardar(&ruta, &sesion.registro())?;
-    Ok(ruta)
-}
-
 /// Asistente de la Bóveda: resumir, explicar, generar preguntas o responder sobre la nota abierta.
 #[tauri::command]
 async fn ia_nota(
     b: State<'_, Boveda>,
-    e: State<'_, Estudio>,
     ia: State<'_, Ia>,
     ruta: String,
     accion: String,
     pregunta: Option<String>,
     seleccion: Option<String>,
 ) -> Result<String, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
-    }
     let nota = b.leer(&ruta)?;
     let (s, u) = ia::prompt_nota(
         &accion,
@@ -474,7 +349,6 @@ async fn ia_chat(
     desde: String,
     hasta: String,
 ) -> Result<String, String> {
-    libre(&e)?;
     let mut ctx = Vec::new();
     let vista = e.ver();
     let estudiando = vista.activo.then_some(vista.nota).flatten();
@@ -526,13 +400,11 @@ async fn ia_chat(
 #[tauri::command]
 async fn importar_archivo(
     b: State<'_, Boveda>,
-    e: State<'_, Estudio>,
     ia: State<'_, Ia>,
     nombre: String,
     mime: String,
     datos: String,
 ) -> Result<String, String> {
-    libre(&e)?;
     let (s, i) = ia::prompt_transcribir();
     let texto = ia::sin_valla(&ia.gemini_archivo(&b, s, i, &mime, &datos).await?);
     let base = nombre_importado(&nombre);
@@ -752,29 +624,21 @@ fn gimnasio_listar(b: State<Boveda>, g: State<Gimnasio>) -> Result<Bitacora, Str
 #[tauri::command]
 fn gimnasio_crear(
     b: State<Boveda>,
-    e: State<Estudio>,
     g: State<Gimnasio>,
     nombre: String,
     enfoque: String,
     objetivo: f64,
 ) -> Result<Bitacora, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
-    }
     g.crear(&b, &nombre, &enfoque, objetivo)
 }
 
 #[tauri::command]
 fn gimnasio_objetivo(
     b: State<Boveda>,
-    e: State<Estudio>,
     g: State<Gimnasio>,
     nombre: String,
     objetivo: f64,
 ) -> Result<Bitacora, String> {
-    if e.bloqueado() {
-        return Err(BLOQUEADA.into());
-    }
     g.fijar_objetivo(&b, &nombre, objetivo)
 }
 
@@ -782,36 +646,30 @@ fn gimnasio_objetivo(
 #[tauri::command]
 fn gimnasio_registrar(
     b: State<Boveda>,
-    e: State<Estudio>,
     g: State<Gimnasio>,
     nombre: String,
     serie: Serie,
     fecha: String,
 ) -> Result<Bitacora, String> {
-    libre(&e)?;
     g.registrar(&b, &nombre, serie, &fecha)
 }
 
 #[tauri::command]
 fn gimnasio_guardar_rutina(
     b: State<Boveda>,
-    e: State<Estudio>,
     g: State<Gimnasio>,
     nombre: String,
     ejercicios: Vec<String>,
 ) -> Result<Bitacora, String> {
-    libre(&e)?;
     g.guardar_rutina(&b, &nombre, ejercicios)
 }
 
 #[tauri::command]
 fn gimnasio_borrar_rutina(
     b: State<Boveda>,
-    e: State<Estudio>,
     g: State<Gimnasio>,
     nombre: String,
 ) -> Result<Bitacora, String> {
-    libre(&e)?;
     g.borrar_rutina(&b, &nombre)
 }
 
@@ -833,8 +691,6 @@ pub fn run() {
         .setup(|app| {
             let datos = app.path().app_data_dir()?;
             secreto::iniciar(datos.clone());
-            mcp::quitar_bloqueo(&datos); // el bloqueo vive en memoria: al arrancar no hay ninguno
-            app.manage(Datos(datos.clone()));
             let dir = datos.join("boveda");
             std::fs::create_dir_all(&dir)?;
             let clave = boveda::clave_del_llavero(&dir)?;
@@ -879,8 +735,7 @@ pub fn run() {
             estado_estudio,
             iniciar_estudio,
             cancelar_estudio,
-            preparar_reto_ia,
-            resolver_reto,
+            terminar_estudio,
             gimnasio_listar,
             gimnasio_crear,
             gimnasio_objetivo,

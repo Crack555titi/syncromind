@@ -5,7 +5,7 @@ import { montarMetas } from "./metas";
 
 interface Registro { fecha: string; series: number; reps: number; peso: number }
 interface Ejercicio { objetivo: number; registros: Registro[] }
-interface VistaEstudio { restante_ms: number; total_ms: number; activo: boolean; bloqueado: boolean }
+interface VistaEstudio { restante_ms: number; total_ms: number; activo: boolean }
 
 const $ = (id: string) => document.getElementById(id)!;
 const SVG = "http://www.w3.org/2000/svg";
@@ -154,7 +154,6 @@ export async function montarDashboard() {
   $("m-notas").textContent = `${notas.length} ${notas.length === 1 ? "nota" : "notas"}`;
 
   const estudio = $("m-estudio");
-  estudio.classList.toggle("alerta", !!est?.bloqueado);
-  estudio.textContent = est?.bloqueado ? "bloqueado" : est?.activo ? `en curso · ${Math.ceil(est.restante_ms / 60000)} min` : "inactivo";
+  estudio.textContent = est?.activo ? `en curso · ${Math.ceil(est.restante_ms / 60000)} min` : "inactivo";
   $("m-estudio-barra").style.width = est?.activo ? `${(1 - est.restante_ms / est.total_ms) * 100}%` : "0%";
 }

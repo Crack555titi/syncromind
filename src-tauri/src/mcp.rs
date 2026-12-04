@@ -8,12 +8,10 @@ use crate::boveda::Boveda;
 use crate::ia;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::PathBuf;
 
 pub const BANDERA: &str = "--mcp";
 const IDENTIFICADOR: &str = "com.syncromind.app";
-const MARCA_BLOQUEO: &str = "bloqueo";
 const MAX_RESULTADOS: usize = 50;
 const MAX_CARACTERES: usize = 100_000;
 
@@ -34,31 +32,8 @@ pub fn dir_datos() -> Option<PathBuf> {
     Some(base.join(IDENTIFICADOR))
 }
 
-fn ahora_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
-/// La app deja esta marca (hora de fin del bloque) al iniciar un Pomodoro y la quita al resolver o cancelar.
-pub fn marcar_bloqueo(datos: &Path, fin_ms: u64) {
-    let _ = std::fs::write(datos.join(MARCA_BLOQUEO), fin_ms.to_string());
-}
-
-pub fn quitar_bloqueo(datos: &Path) {
-    let _ = std::fs::remove_file(datos.join(MARCA_BLOQUEO));
-}
-
-fn bloqueado(datos: &Path) -> bool {
-    std::fs::read_to_string(datos.join(MARCA_BLOQUEO))
-        .ok()
-        .and_then(|t| t.trim().parse::<u64>().ok())
-        .is_some_and(|fin| ahora_ms() >= fin)
-}
-
 pub struct Contexto {
     pub boveda: Boveda,
-    pub datos: PathBuf,
 }
 
 fn visible(ruta: &str, excluir: &[String]) -> bool {
@@ -77,12 +52,6 @@ fn herramienta(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String, Str
     let cfg = ia::leer_config(&ctx.boveda)?;
     if !cfg.mcp_activo {
         return Err("El acceso de IAs externas está desactivado. Actívalo en SyncroMind → Ajustes → IA externa (MCP).".into());
-    }
-    if bloqueado(&ctx.datos) {
-        return Err(
-            "La Bóveda está bloqueada por el Pomodoro: resuelve el micro-reto en SyncroMind."
-                .into(),
-        );
     }
     let b = &ctx.boveda;
     let lista = |v: Vec<String>| {
@@ -190,7 +159,6 @@ pub fn servir() -> Result<(), String> {
         .map_err(|_| "La clave de la Bóveda en el llavero está dañada.")?;
     let ctx = Contexto {
         boveda: Boveda::abrir(dir, &clave),
-        datos,
     };
     let mut salida = std::io::stdout().lock();
     for linea in std::io::stdin().lock().lines() {
@@ -228,11 +196,7 @@ mod tests {
         };
         b.guardar_datos("ia", &serde_json::to_vec(&cfg).unwrap())
             .unwrap();
-        let datos =
-            std::env::temp_dir().join(format!("syncromind-mcp-{nombre}-{}", std::process::id()));
-        std::fs::create_dir_all(&datos).unwrap();
-        quitar_bloqueo(&datos);
-        Contexto { boveda: b, datos }
+        Contexto { boveda: b }
     }
 
     fn llamar(c: &Contexto, nombre: &str, args: Value) -> (bool, String) {
@@ -303,17 +267,9 @@ mod tests {
     }
 
     #[test]
-    fn apagado_y_bloqueo() {
+    fn apagado() {
         let c = ctx("mcp-apagado", false);
         let (err, t) = llamar(&c, "listar_notas", json!({}));
         assert!(err && t.contains("desactivado"));
-        let c = ctx("mcp-bloqueo", true);
-        marcar_bloqueo(&c.datos, ahora_ms() + 60_000); // bloque en curso: todavía se puede leer
-        assert!(!llamar(&c, "listar_notas", json!({})).0);
-        marcar_bloqueo(&c.datos, ahora_ms() - 1); // tiempo agotado: Bóveda bloqueada
-        let (err, t) = llamar(&c, "listar_notas", json!({}));
-        assert!(err && t.contains("bloqueada"));
-        quitar_bloqueo(&c.datos);
-        assert!(!llamar(&c, "listar_notas", json!({})).0);
     }
 }

@@ -7,7 +7,7 @@
   --texto: #E0E0E0;        /* 30% tipografía */
   --trazo: rgba(224, 224, 224, 0.14); /* texto al 14%: borde fino de tarjeta */
   --acero: #4D76A1;        /* 10% estados pasivos, títulos y navegación */
-  --ambar: #FFB000;        /* 10% SOLO bloqueo, fin de Pomodoro, sobrecarga superada */
+  --ambar: #FFB000;        /* 10% SOLO avisos críticos, fin de Pomodoro, sobrecarga superada */
   --radio: 12px;
 
   color-scheme: dark;
@@ -141,7 +141,7 @@ body { display: flex; flex-direction: column; }
 .metrica-nombre, .metrica-valor, .metrica .punto { position: relative; }
 .metrica-nombre { flex: 1; font-size: 0.9rem; letter-spacing: 0.04em; }
 .metrica-valor { font-size: 0.9rem; opacity: 0.85; }
-.metrica-valor.alerta { color: var(--ambar); opacity: 1; } /* alerta de bloqueo */
+.metrica-valor.alerta { color: var(--ambar); opacity: 1; } /* alerta */
 
 /* Barra de navegación inferior */
 .barra-inferior {
@@ -335,7 +335,7 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
   display: grid;
   grid-template-columns: 240px 1fr 300px;
 }
-.estudio.activo, .estudio.bloqueado { grid-template-columns: 240px 1fr; } /* el Pomodoro sale del flujo */
+.estudio.activo { grid-template-columns: 240px 1fr; } /* el Pomodoro sale del flujo */
 .paginas-panel {
   display: flex;
   flex-direction: column;
@@ -403,9 +403,8 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
 .opcion.activa, .opcion:hover { background: var(--estructura); box-shadow: inset 2px 0 0 var(--acero); }
 
 /* Bloqueo: la página queda al 20 %, ilegible e ineditable */
-.estudio.bloqueado .pagina-area, .estudio.bloqueado .paginas-panel { opacity: 0.2; pointer-events: none; user-select: none; }
 
-/* Pomodoro: panel en reposo; widget compacto al activarse; tarjeta central al bloquearse */
+/* Pomodoro: panel en reposo; widget compacto al activarse */
 .estudio-reloj {
   display: flex;
   flex-direction: column;
@@ -455,24 +454,10 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
 .estudio.activo .tiempo { position: static; font-size: 1.05rem; font-weight: 400; }
 .estudio.activo .boton { padding: 0.35rem 0.8rem; font-size: 0.7rem; border-radius: 999px; }
 
-.estudio.bloqueado .estudio-reloj {
-  position: absolute;
-  top: 50%;
-  left: calc(50% + 120px);
-  transform: translate(-50%, -50%);
-  z-index: 6;
-  width: min(440px, 90%);
-  border: 1px solid var(--trazo);
-  border-radius: var(--radio);
-}
-.estudio.bloqueado .minutos { display: none; }
-.reto, .reto .controles { width: 100%; }
-.reto .controles { justify-content: center; }
-#reto-codigo.respuesta-libre { flex: 1; width: auto; min-width: 0; }
 
 .controles { display: flex; gap: 0.75rem; align-items: center; }
 .minutos { font-size: 0.75rem; letter-spacing: 0.08em; opacity: 0.8; display: flex; gap: 0.4rem; align-items: center; }
-.minutos input, #reto-codigo {
+.minutos input {
   width: 4.5rem;
   padding: 0.45rem 0.5rem;
   font: inherit;
@@ -483,7 +468,6 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
   border: 1px solid var(--trazo);
   border-radius: 8px;
 }
-#reto-codigo { width: 7rem; }
 .boton {
   padding: 0.5rem 1.1rem;
   font: inherit;
@@ -496,17 +480,14 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
   white-space: nowrap;
   cursor: pointer;
 }
-.boton:hover, .boton:focus-visible, .minutos input:focus-visible, #reto-codigo:focus-visible {
+.boton:hover, .boton:focus-visible, .minutos input:focus-visible {
   outline: none;
   border-color: var(--acero);
   color: var(--texto);
 }
-.boton-critico { color: var(--ambar); border-color: var(--ambar); } /* acción crítica: levantar el bloqueo */
+.boton-critico { color: var(--ambar); border-color: var(--ambar); } /* acción crítica */
 .boton-critico:hover, .boton-critico:focus-visible { border-color: var(--ambar); }
 
-.reto { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; text-align: center; }
-.reto-titulo { font-size: 0.75rem; letter-spacing: 0.12em; color: var(--ambar); }
-.reto-texto { margin: 0; max-width: 32ch; line-height: 1.5; }
 
 /* Gimnasio: lista vertical de tarjetas compactas */
 .gimnasio { padding-top: 1.5rem; overflow: auto; }
@@ -582,7 +563,6 @@ details[open] > .carpeta::before { transform: rotate(90deg); }
 .coach { margin-top: 0.5rem; }
 .coach-pregunta { flex: 1; min-width: 0; }
 .coach .ia-respuesta { max-height: 22rem; }
-#reto-codigo.respuesta-libre { width: min(22rem, 70vw); text-align: left; }
 
 /* Ajustes */
 .ajustes { overflow: auto; gap: 0.75rem; max-width: 760px; width: 100%; margin: 0 auto; }
@@ -858,8 +838,8 @@ body {
   background: rgba(255, 176, 0, 0.1);
   box-shadow: 0 0 0 1px var(--ambar), 0 0 18px rgba(255, 176, 0, 0.35);
 }
-.campo, .nueva-nota input, .minutos input, #reto-codigo { transition: border-color 140ms ease, box-shadow 140ms ease; }
-.campo:focus-visible, .nueva-nota input:focus-visible, .minutos input:focus-visible, #reto-codigo:focus-visible {
+.campo, .nueva-nota input, .minutos input { transition: border-color 140ms ease, box-shadow 140ms ease; }
+.campo:focus-visible, .nueva-nota input:focus-visible, .minutos input:focus-visible {
   border-color: var(--acero);
   box-shadow: 0 0 0 3px rgba(77, 118, 161, 0.22);
 }
@@ -906,8 +886,6 @@ body {
 .arco { filter: drop-shadow(0 0 5px rgba(77, 118, 161, 0.85)); }
 .tiempo { text-shadow: 0 0 20px rgba(77, 118, 161, 0.45); }
 .estudio.activo .estudio-reloj { background: rgba(24, 27, 32, 0.9); backdrop-filter: blur(10px); box-shadow: var(--sombra-alta); }
-.estudio.bloqueado .estudio-reloj { box-shadow: 0 30px 80px rgba(18, 20, 24, 0.85), 0 0 0 1px rgba(255, 176, 0, 0.35), 0 0 40px rgba(255, 176, 0, 0.12); }
-.reto-titulo { text-shadow: 0 0 12px rgba(255, 176, 0, 0.6); }
 
 /* Gimnasio: barra con degradado y objetivo luminoso */
 .carga { box-shadow: inset 0 1px 3px rgba(18, 20, 24, 0.7); }
@@ -945,11 +923,11 @@ body {
   .ia-form { min-width: 100%; }
 
   /* Anotador: páginas arriba, hoja a todo el ancho, Pomodoro como píldora flotante */
-  .estudio, .estudio.activo, .estudio.bloqueado { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .estudio, .estudio.activo { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .paginas-panel { max-height: 26vh; border-right: 0; border-bottom: 1px solid var(--trazo); }
   .pagina { padding: 1.5rem 1.1rem 7rem; }
   .pagina-titulo { font-size: 1.8rem; }
-  .estudio:not(.bloqueado) .estudio-reloj {
+  .estudio .estudio-reloj {
     position: absolute;
     right: 0.75rem;
     bottom: 0.75rem;
@@ -962,14 +940,13 @@ body {
     background: rgba(24, 27, 32, 0.92);
     box-shadow: var(--sombra-alta);
   }
-  .estudio:not(.bloqueado) .reloj-titulo, .estudio:not(.bloqueado) #estudio-msg:empty { display: none; }
-  .estudio:not(.bloqueado) .reloj-caja { display: flex; align-items: center; gap: 0.5rem; width: auto; aspect-ratio: auto; }
-  .estudio:not(.bloqueado) .reloj { width: 28px; height: 28px; }
-  .estudio:not(.bloqueado) .reloj circle { stroke-width: 10; }
-  .estudio:not(.bloqueado) .tiempo { position: static; font-size: 1rem; }
-  .estudio:not(.bloqueado) .minutos input { width: 3.2rem; padding: 0.3rem; }
-  .estudio:not(.bloqueado) .boton { padding: 0.35rem 0.7rem; font-size: 0.68rem; border-radius: 999px; }
-  .estudio.bloqueado .estudio-reloj { left: 50%; width: calc(100% - 2rem); }
+  .estudio .reloj-titulo, .estudio #estudio-msg:empty { display: none; }
+  .estudio .reloj-caja { display: flex; align-items: center; gap: 0.5rem; width: auto; aspect-ratio: auto; }
+  .estudio .reloj { width: 28px; height: 28px; }
+  .estudio .reloj circle { stroke-width: 10; }
+  .estudio .tiempo { position: static; font-size: 1rem; }
+  .estudio .minutos input { width: 3.2rem; padding: 0.3rem; }
+  .estudio .boton { padding: 0.35rem 0.7rem; font-size: 0.68rem; border-radius: 999px; }
 
   /* Gimnasio */
   .nuevo-ejercicio #ej-nombre { width: 100%; }
@@ -1046,9 +1023,9 @@ body {
 /* ---- "+" para añadir bloque (Anotador) ---- */
 .bloque-mas {
   position: absolute;
-  left: -1.8rem;
-  width: 1.4rem;
-  height: 1.4rem;
+  left: -2rem;
+  width: 1.8rem; /* llega hasta el borde del texto: sin hueco por el que se escape el ratón */
+  height: 1.6rem;
   padding: 0;
   font: inherit;
   line-height: 1;
@@ -1057,7 +1034,7 @@ body {
   border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
-  opacity: 0.5;
+  opacity: 0.7;
 }
 .bloque-mas[hidden] { display: none; }
 .bloque-mas:hover { opacity: 1; border-color: var(--trazo); background: var(--tarjeta); }
@@ -1235,3 +1212,6 @@ mark { color: inherit; background: rgba(77, 118, 161, 0.45); border-radius: 3px;
 .meta-nueva { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
 .meta-nueva #meta-nombre { flex: 1 1 100%; text-align: left; }
 .meta-nueva #meta-objetivo { width: 6rem; }
+
+/* La interfaz (botones, barras, títulos) no se selecciona al arrastrar: solo el contenido. */
+button, .barra, .barra-inferior, .panel-titulo, .seccion, .mes-dias, summary { user-select: none; -webkit-user-select: none; }

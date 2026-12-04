@@ -275,14 +275,6 @@
           <button id="iniciar" class="boton" type="button">INICIAR</button>
           <button id="cancelar" class="boton" type="button" hidden>CANCELAR</button>
         </div>
-        <form id="reto" class="reto" hidden>
-          <span class="reto-titulo">BLOQUEO ACTIVO · MICRO-RETO</span>
-          <p id="reto-texto" class="reto-texto"></p>
-          <div class="controles">
-            <input id="reto-codigo" inputmode="numeric" autocomplete="off" aria-label="Código del micro-reto" required />
-            <button class="boton boton-critico" type="submit">DESBLOQUEAR</button>
-          </div>
-        </form>
         <p id="estudio-msg" class="modulo-desc" role="status"></p>
       </div>
     </section>
@@ -444,7 +436,7 @@
       </article>
       <article id="aj-mcp-bloque" class="ejercicio">
         <span class="ej-nombre">IA EXTERNA · MCP (SOLO LECTURA)</span>
-        <p class="aj-estado">Deja que Claude Desktop, Claude Code u otro cliente MCP busque y lea tus notas. Funciona solo en esta PC, sin abrir puertos, y nunca puede escribir. Si la IA es de la nube, el texto de las notas que lea sale de tu equipo. Durante el bloqueo del Pomodoro no puede leer nada.</p>
+        <p class="aj-estado">Deja que Claude Desktop, Claude Code u otro cliente MCP busque y lea tus notas. Funciona solo en esta PC, sin abrir puertos, y nunca puede escribir. Si la IA es de la nube, el texto de las notas que lea sale de tu equipo.</p>
         <label class="aj-check"><input id="aj-mcp" type="checkbox" /> Permitir que IAs externas lean la Bóveda</label>
         <label class="minutos">EXCLUIR CARPETAS <input id="aj-mcp-excluir" class="campo campo-ancho" placeholder="Diario, Personal" maxlength="400" aria-label="Carpetas que nunca se comparten, separadas por comas" /></label>
         <p class="aj-estado">Configuración para tu cliente MCP (por ejemplo, claude_desktop_config.json):</p>

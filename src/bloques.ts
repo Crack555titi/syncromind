@@ -598,7 +598,10 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
     mas.style.top = `${b.offsetTop + 2}px`;
     mas.hidden = false;
   });
-  raiz.addEventListener("mouseleave", () => (mas.hidden = true));
+  // Se esconde con un respiro: así da tiempo a llevar el ratón hasta el «+», que está fuera del texto.
+  let esconder: number | undefined;
+  raiz.addEventListener("mouseleave", () => (esconder = window.setTimeout(() => (mas.hidden = true), 600)));
+  raiz.addEventListener("mouseenter", () => clearTimeout(esconder));
 
   // Clic en el espacio libre bajo los bloques: seguir escribiendo al final (como Notion).
   raiz.addEventListener("click", (e) => {
