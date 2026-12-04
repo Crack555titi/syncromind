@@ -5,7 +5,7 @@ import { montarBoveda } from "./boveda";
 import { montarDashboard } from "./dashboard";
 import { montarEstudio } from "./estudio";
 import { montarGimnasio } from "./gimnasio";
-import { crearBurbuja, crearChat } from "./chat";
+import { crearChat } from "./chat";
 
 const MODULOS: Record<string, () => void> = {
   boveda: montarBoveda,
@@ -15,7 +15,6 @@ const MODULOS: Record<string, () => void> = {
   ia: () => chatIa.enfocar(),
 };
 const chatIa = crearChat(document.getElementById("ia-chat")!);
-const burbuja = crearBurbuja();
 const dashboard = document.getElementById("dashboard")!;
 const enlaces = document.querySelectorAll<HTMLAnchorElement>(".barra-inferior a");
 
@@ -31,7 +30,6 @@ function enrutar() {
     if (activo) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  burbuja.mostrar(id !== "ia");
   (montar ?? montarDashboard)();
 }
 

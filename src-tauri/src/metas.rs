@@ -40,7 +40,7 @@ fn ahora_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-fn validar_fecha(f: &str) -> Result<(), String> {
+pub(crate) fn validar_fecha(f: &str) -> Result<(), String> {
     let b = f.as_bytes();
     let ok = b.len() == 10
         && b.iter().enumerate().all(|(i, c)| {

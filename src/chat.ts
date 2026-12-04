@@ -65,6 +65,18 @@ async function enviar(texto: string) {
   }
 }
 
+// Iconos de trazo fino (mismo estilo que la barra inferior).
+const svg = (d: string) => `<svg class="icono" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const ICONO = {
+  mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  parar: svg('<rect x="7" y="7" width="10" height="10" rx="2"/>'),
+  espera: svg('<path d="M6 12h.01M12 12h.01M18 12h.01"/>'),
+  voz: svg('<path d="M4 9v6h4l5 4V5L8 9Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'),
+  mudo: svg('<path d="M4 9v6h4l5 4V5L8 9Z"/><path d="m17 10 4 4M21 10l-4 4"/>'),
+  nueva: svg('<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/>'),
+  enviar: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+};
+
 /** Monta un chat dentro de `raiz`. */
 export function crearChat(raiz: HTMLElement) {
   raiz.classList.add("chat");
@@ -79,21 +91,25 @@ export function crearChat(raiz: HTMLElement) {
   entrada.maxLength = 2000;
   entrada.placeholder = "Pregunta lo que quieras, en cualquier idioma…";
   entrada.setAttribute("aria-label", "Mensaje para la IA");
-  const boton = (texto: string, titulo: string, tipo: "button" | "submit" = "button") => {
+  const boton = (icono: string, titulo: string, tipo: "button" | "submit" = "button") => {
     const b = document.createElement("button");
     b.type = tipo;
-    b.className = "boton boton-chico chat-boton";
-    b.textContent = texto;
+    b.className = "chat-boton";
+    b.innerHTML = icono; // constante, sin datos del usuario
     b.title = titulo;
     b.setAttribute("aria-label", titulo);
     return b;
   };
-  const mic = boton("🎤", "Hablarle a la IA");
-  const voz = boton(conVoz ? "🔊" : "🔈", "Respuestas en voz alta");
+  const mic = boton(ICONO.mic, "Hablarle a la IA");
+  const voz = boton(conVoz ? ICONO.voz : ICONO.mudo, "Respuestas en voz alta");
   voz.setAttribute("aria-pressed", String(conVoz));
-  const nueva = boton("↺", "Nueva conversación");
-  const mandar = boton("ENVIAR", "Enviar", "submit");
-  form.append(entrada, mic, voz, nueva, mandar);
+  const nueva = boton(ICONO.nueva, "Nueva conversación");
+  const mandar = boton(ICONO.enviar, "Enviar", "submit");
+  mandar.classList.add("chat-enviar");
+  const herramientas = document.createElement("div");
+  herramientas.className = "chat-herramientas";
+  herramientas.append(nueva, voz, mic);
+  form.append(herramientas, entrada, mandar);
   raiz.replaceChildren(lista, form);
 
   function pintar() {
@@ -135,7 +151,7 @@ export function crearChat(raiz: HTMLElement) {
     conVoz = !conVoz;
     localStorage.setItem("syncromind:voz", conVoz ? "1" : "0");
     document.querySelectorAll<HTMLButtonElement>(".chat-boton[aria-pressed]").forEach((b) => {
-      b.textContent = conVoz ? "🔊" : "🔈";
+      b.innerHTML = conVoz ? ICONO.voz : ICONO.mudo;
       b.setAttribute("aria-pressed", String(conVoz));
     });
     if (!conVoz) speechSynthesis?.cancel();
@@ -160,7 +176,7 @@ export function crearChat(raiz: HTMLElement) {
         const tipo = grabadora?.mimeType || "audio/webm";
         grabadora = null;
         mic.classList.remove("grabando");
-        mic.textContent = "…";
+        mic.innerHTML = ICONO.espera;
         try {
           const texto = await invoke<string>("ia_voz", { mime: tipo, datos: await base64(new Blob(trozos, { type: tipo })) });
           await enviar(texto);
@@ -168,78 +184,16 @@ export function crearChat(raiz: HTMLElement) {
           historial.push({ rol: "ia", texto: `⚠ ${e}` });
           pintores.forEach((p) => p());
         } finally {
-          mic.textContent = "🎤";
+          mic.innerHTML = ICONO.mic;
         }
       };
       grabadora.start();
       mic.classList.add("grabando");
-      mic.textContent = "■";
+      mic.innerHTML = ICONO.parar;
     } catch {
       historial.push({ rol: "ia", texto: "⚠ No se pudo usar el micrófono. Revisa el permiso del sistema." });
       pintores.forEach((p) => p());
     }
   });
   return { enfocar: () => entrada.focus() };
-}
-
-/** Burbuja flotante que se puede arrastrar; al tocarla abre el chat. */
-export function crearBurbuja() {
-  const burbuja = document.createElement("button");
-  burbuja.type = "button";
-  burbuja.className = "ia-burbuja";
-  burbuja.title = "Preguntarle a la IA";
-  burbuja.setAttribute("aria-label", "Abrir el chat con la IA");
-  burbuja.setAttribute("aria-expanded", "false");
-  burbuja.innerHTML = '<svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4Z"/><path d="M8 9h8M8 12h5"/></svg>';
-  const panel = document.createElement("div");
-  panel.className = "ia-burbuja-panel";
-  panel.hidden = true;
-  document.body.append(burbuja, panel);
-  const chat = crearChat(panel);
-
-  const guardada = JSON.parse(localStorage.getItem("syncromind:burbuja") ?? "null") as { x: number; y: number } | null;
-  const situar = (x: number, y: number) => {
-    x = Math.min(Math.max(8, x), innerWidth - 64);
-    y = Math.min(Math.max(8, y), innerHeight - 64);
-    burbuja.style.left = `${x}px`;
-    burbuja.style.top = `${y}px`;
-    // El panel se abre hacia donde haya espacio.
-    panel.style.left = `${Math.min(Math.max(8, x - 320), innerWidth - 368)}px`;
-    panel.style.top = y > innerHeight / 2 ? "" : `${y + 64}px`;
-    panel.style.bottom = y > innerHeight / 2 ? `${innerHeight - y + 8}px` : "";
-    return { x, y };
-  };
-  let pos = situar(guardada?.x ?? innerWidth - 80, guardada?.y ?? innerHeight - 150);
-  addEventListener("resize", () => (pos = situar(pos.x, pos.y)));
-
-  let arrastre: { dx: number; dy: number; movido: boolean } | null = null;
-  burbuja.addEventListener("pointerdown", (e) => {
-    burbuja.setPointerCapture(e.pointerId);
-    arrastre = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, movido: false };
-  });
-  burbuja.addEventListener("pointermove", (e) => {
-    if (!arrastre) return;
-    const x = e.clientX - arrastre.dx;
-    const y = e.clientY - arrastre.dy;
-    if (!arrastre.movido && Math.hypot(x - pos.x, y - pos.y) < 6) return;
-    arrastre.movido = true;
-    pos = situar(x, y);
-  });
-  burbuja.addEventListener("pointerup", () => {
-    if (arrastre?.movido) localStorage.setItem("syncromind:burbuja", JSON.stringify(pos));
-  });
-  burbuja.addEventListener("click", () => {
-    if (arrastre?.movido) return void (arrastre = null);
-    arrastre = null;
-    panel.hidden = !panel.hidden;
-    burbuja.setAttribute("aria-expanded", String(!panel.hidden));
-    if (!panel.hidden) chat.enfocar();
-  });
-  return {
-    /** En la sección IA la burbuja sobra. */
-    mostrar(si: boolean) {
-      burbuja.hidden = !si;
-      if (!si) panel.hidden = true;
-    },
-  };
 }

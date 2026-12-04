@@ -4,6 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirmar } from "./confirmar";
 import "./fuente";
 import { menuIa } from "./menu-ia";
+import { montarRedes } from "./redes";
+import { prepararDocumento } from "./docs-ui";
+import { nuevoDocumento } from "./documentos";
 import { base64, fijarNotaAbierta } from "./chat";
 import { autocompletarEnlaces, crearEditor } from "./editor";
 import { dibujarGrafo } from "./grafo";
@@ -92,8 +95,11 @@ function fijarModo(lectura_: boolean) {
   leyendo = lectura_ && !!ed.ruta;
   modo.textContent = leyendo ? "EDITAR" : "LEER";
   modo.setAttribute("aria-pressed", String(leyendo));
-  editor.hidden = leyendo;
-  formato.hidden = leyendo || !ed.ruta;
+  const doc = prepararDocumento(editor, ed.ruta);
+  if (doc === "hoja") leyendo = false; // la grilla es la vista de la hoja
+  modo.disabled = !ed.ruta || doc === "hoja";
+  editor.hidden = leyendo || doc === "hoja";
+  formato.hidden = leyendo || !ed.ruta || doc === "hoja";
   lectura.hidden = !leyendo;
   if (leyendo) lectura.innerHTML = renderizar(editor.value); // saneado con DOMPurify
   salirDeVersion();
@@ -113,6 +119,7 @@ async function abrir(ruta: string) {
   modo.disabled = !nota;
   eliminarNota.disabled = !nota;
   formato.hidden = !nota || leyendo;
+  if (!nota) prepararDocumento(editor, null);
   actualizarConteo();
   if (!nota) return;
   marcarIntegra(nota.sha256);
@@ -322,11 +329,31 @@ function vacio(texto: string) {
   return p;
 }
 
+/** [[nota#sección]]: lleva al título con ese texto (en lectura o en edición). */
+function irASeccion(seccion: string) {
+  const s = seccion.trim().toLowerCase();
+  if (leyendo) {
+    const h = [...lectura.querySelectorAll("h1, h2, h3, h4, h5, h6")].find((x) => x.textContent!.trim().toLowerCase() === s);
+    return h?.scrollIntoView({ block: "start" });
+  }
+  const lineas = editor.value.split("\n");
+  const i = lineas.findIndex((l) => /^#{1,6}\s/.test(l) && l.replace(/^#+\s+/, "").trim().toLowerCase() === s);
+  if (i < 0) return;
+  const pos = lineas.slice(0, i).reduce((n, l) => n + l.length + 1, 0);
+  editor.focus();
+  editor.setSelectionRange(pos, pos + lineas[i].length);
+  editor.scrollTop = (i / lineas.length) * editor.scrollHeight - 40;
+}
+
 /** [[destino]] → ruta existente (exacta o por nombre, sin mayúsculas); si no existe, se crea como en Obsidian. */
-async function seguirEnlace(destino: string) {
+async function seguirEnlace(destino: string, seccion?: string) {
   const d = destino.toLowerCase();
   const ruta = rutas.find((r) => r.toLowerCase() === d) ?? rutas.find((r) => r.split("/").pop()!.toLowerCase() === d);
-  if (ruta) return abrir(ruta);
+  if (ruta) {
+    await abrir(ruta);
+    if (seccion) irASeccion(seccion);
+    return;
+  }
   try {
     await invoke("crear_nota", { ruta: destino });
     await refrescarArbol();
@@ -340,7 +367,7 @@ lectura.addEventListener("click", (e) => {
   const a = (e.target as HTMLElement).closest("a");
   if (!a) return;
   e.preventDefault(); // ningún enlace navega fuera de la app
-  if (a.dataset.nota) seguirEnlace(a.dataset.nota);
+  if (a.dataset.nota) seguirEnlace(a.dataset.nota, a.dataset.seccion);
 });
 
 modo.addEventListener("click", () => fijarModo(!leyendo));
@@ -402,6 +429,8 @@ form.addEventListener("submit", async (e) => {
   const ruta = carpeta ? `${carpeta}/${titulo}` : titulo;
   try {
     await invoke<string>("crear_nota", { ruta });
+    const tipo = (document.getElementById("nueva-tipo") as HTMLSelectElement).value as "" | "hoja" | "presentacion";
+    if (tipo) await invoke("guardar_nota", { ruta, contenido: nuevoDocumento(tipo, titulo.split("/").pop()!) });
     nuevaRuta.value = "";
     nuevaCarpeta.value = "";
     await refrescarArbol();
@@ -614,7 +643,34 @@ menuIa(lectura, () => ed.ruta, () => {
   return s && lectura.contains(s.anchorNode) ? s.toString() : "";
 });
 
+// ---- Redes de ideas: el lienzo reemplaza al editor mientras está abierto ----
+const redesBoton = document.getElementById("redes-abrir") as HTMLButtonElement;
+function mostrarRedes(si: boolean) {
+  document.getElementById("vista-boveda")!.classList.toggle("con-red", si);
+  document.getElementById("redes")!.hidden = !si;
+  redesBoton.setAttribute("aria-pressed", String(si));
+  if (si) invoke<string[]>("listar_notas").then((n) => montarRedes(n, (ruta) => { mostrarRedes(false); abrir(ruta); }));
+}
+redesBoton.addEventListener("click", () => mostrarRedes(redesBoton.getAttribute("aria-pressed") !== "true"));
+document.getElementById("redes-cerrar")!.addEventListener("click", () => mostrarRedes(false));
+
+let pendiente: string | null = null;
+
+/** Abre una nota desde otra sección (p. ej. el panel del Inicio). Si no existe, la crea vacía. */
+export async function abrirEnBoveda(ruta: string) {
+  const notas = await invoke<string[]>("listar_notas");
+  if (!notas.includes(ruta)) {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    await invoke("crear_nota", { ruta, plantilla: null, fecha: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` });
+  }
+  pendiente = ruta;
+  location.hash = "boveda";
+}
+
 export function montarBoveda() {
   refrescarArbol();
-  if (ed.ruta) pintarConexiones(ed.ruta);
+  if (pendiente) { mostrarRedes(false); abrir(pendiente); }
+  else if (ed.ruta) pintarConexiones(ed.ruta);
+  pendiente = null;
 }

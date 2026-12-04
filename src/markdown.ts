@@ -8,8 +8,8 @@ const escapar = (t: string) => t.replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
 /** [[destino]], [[destino|alias]] y [[destino#sección]] → enlace interno con data-nota. */
 export function enlacesInternos(md: string) {
-  return md.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, destino: string, alias?: string) =>
-    `<a class="enlace-interno" data-nota="${escapar(destino.trim())}">${escapar((alias ?? destino).trim())}</a>`);
+  return md.replace(/\[\[([^\]|#]+)(?:#([^\]|]*))?(?:\|([^\]]+))?\]\]/g, (_, destino: string, seccion?: string, alias?: string) =>
+    `<a class="enlace-interno" data-nota="${escapar(destino.trim())}"${seccion?.trim() ? ` data-seccion="${escapar(seccion.trim())}"` : ""}>${escapar((alias ?? (seccion?.trim() ? `${destino.trim()} › ${seccion.trim()}` : destino)).trim())}</a>`);
 }
 
 /** `> [!NOTE] texto` / `> [!WARN] texto` → callout (mismo formato que el Anotador). */

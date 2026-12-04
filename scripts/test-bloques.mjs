@@ -83,3 +83,43 @@ console.log("bloques self-test OK");
   assert.equal(detectarIdioma("ok", "fr"), "fr", "poco texto: idioma por defecto");
   console.log("detectarIdioma OK");
 }
+
+// Racha de gimnasio: 1 día de descanso no la corta, 2 sí; caduca si pasan 2 días sin entrenar.
+const { racha } = await import("../src/racha.ts");
+assert.deepEqual(racha([], "2026-12-04"), { actual: 0, mejor: 0, ultima: null });
+const dias = ["2026-11-20", "2026-11-21", "2026-11-25", "2026-11-26", "2026-11-28", "2026-11-30", "2026-12-02", "2026-12-02"];
+assert.deepEqual(racha(dias, "2026-12-04"), { actual: 5, mejor: 5, ultima: "2026-12-02" });
+assert.equal(racha(dias, "2026-12-06").actual, 0, "tres días sin entrenar: se perdió");
+assert.equal(racha(["2026-02-28", "2026-03-01"], "2026-03-01").actual, 2, "cambio de mes");
+console.log("racha OK");
+
+// Documentos: hoja de cálculo (fórmulas sin eval) y presentación.
+const d = await import("../src/documentos.ts");
+assert.equal(d.tipoDoc("---\ntipo: hoja\n---\n| A |"), "hoja");
+assert.equal(d.tipoDoc("# nota normal\ntipo: hoja"), null, "solo cuenta el frontmatter");
+const h = [["2", "3", "=A1+B1*2"], ["4", "x", "=SUMA(A1:B2)"], ["=PROMEDIO(A1:A2)", "=MAX(A1:B2;10)", "=C1/0"], ["=A4", "=B9", "=1+"], ["=window.alert(1)", "=A1:B2", "=sum(a1:a2)-min(a1,a2)"]];
+const ev = (f, c) => d.evaluar(h, f, c);
+assert.equal(ev(0, 2), 8);
+assert.equal(ev(1, 2), 9, "rangos ignoran texto");
+assert.equal(ev(2, 0), 3);
+assert.equal(ev(2, 1), 10);
+assert.equal(ev(2, 2), "#DIV/0");
+assert.equal(ev(3, 0), "#CICLO");
+assert.equal(ev(3, 1), 0, "celda fuera de la tabla = 0");
+assert.equal(ev(3, 2), "#ERROR");
+assert.equal(ev(4, 0), "#ERROR", "nada de código");
+assert.equal(ev(4, 1), "#ERROR");
+assert.equal(ev(4, 2), 4, "nombres en inglés y minúsculas");
+assert.equal(ev(1, 1), "x");
+const tabla = d.escribirHoja([["a|b", "1"], ["", "=A1"]]);
+assert.equal(tabla, "| A | B |\n| --- | --- |\n| a\\|b | 1 |\n|  | =A1 |\n");
+assert.deepEqual(d.leerHoja(tabla), [["a|b", "1"], ["", "=A1"]], "ida y vuelta");
+assert.deepEqual(d.leerHoja(""), [[""]]);
+assert.equal(d.letra(0) + d.letra(25) + d.letra(26), "AZAA");
+assert.equal(d.csv([["a,b", "1"]], (f, c) => [["a,b", "1"]][f][c]), '"a,b",1');
+const [fmP, cuerpoP] = d.partir(d.nuevoDocumento("presentacion", "Mitosis"));
+assert.equal(fmP, "---\ntipo: presentacion\n---\n");
+assert.deepEqual(d.diapositivas(cuerpoP).length, 2);
+assert.deepEqual(d.diapositivas("\n---\n"), [""]);
+assert.equal(d.leerHoja(d.partir(d.nuevoDocumento("hoja", "x"))[1]).length, 5);
+console.log("documentos OK");

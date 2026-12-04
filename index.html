@@ -24,27 +24,16 @@
     <main id="dashboard" class="dashboard" aria-labelledby="resumen-titulo">
       <h2 id="resumen-titulo" class="seccion seccion-grande">RESUMEN</h2>
 
-      <article class="tarjeta grafico">
-        <div class="grafico-cabecera">
-          <span>TONELAJE · 7 DÍAS</span>
-          <span id="ton-total" class="grafico-valor">0</span>
-        </div>
-        <svg id="grafico" viewBox="0 0 640 220" role="img" aria-label="Tonelaje levantado en los últimos 7 días">
-          <defs>
-            <linearGradient id="relleno-grafico" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#4D76A1" stop-opacity="0.45" />
-              <stop offset="1" stop-color="#4D76A1" stop-opacity="0" />
-            </linearGradient>
-          </defs>
-          <g id="grafico-ejes"></g>
-          <path id="grafico-area" fill="url(#relleno-grafico)" />
-          <path id="grafico-linea" class="grafico-linea" />
-          <g id="grafico-puntos"></g>
-        </svg>
-      </article>
-
       <div class="mosaico">
-        <a class="baldosa baldosa-llena" href="#estudio">
+        <a class="baldosa baldosa-llena racha" href="#gimnasio" aria-label="Racha de gimnasio">
+          <span class="baldosa-titulo">RACHA DE GIMNASIO</span>
+          <span class="baldosa-valor"><span id="racha-actual">0</span><small>días</small></span>
+          <span class="racha-datos">
+            <span>MEJOR <b id="racha-mejor">0 días</b></span>
+            <span>ÚLTIMA <b id="racha-ultima">Todavía ninguna</b></span>
+          </span>
+        </a>
+        <a class="baldosa" href="#estudio">
           <span class="baldosa-titulo">SESIONES DE ENFOQUE</span>
           <span class="baldosa-valor"><span id="m-sesiones">0</span><small>7 días</small></span>
         </a>
@@ -59,14 +48,44 @@
           </span>
           <span id="m-estrella" class="estrella" hidden aria-label="Objetivo superado">★</span>
         </a>
-        <a class="baldosa" href="#boveda">
-          <span class="baldosa-titulo">BÓVEDA</span>
-          <span class="escudo-caja">
-            <svg class="escudo" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 40 10v12c0 10-7 18-16 22C15 40 8 32 8 22V10Z" /></svg>
-            <span class="escudo-texto">AES-256</span>
-          </span>
-        </a>
       </div>
+
+      <div class="seccion-fila">
+        <h2 class="seccion seccion-grande">PANEL</h2>
+        <button id="fuentes-refrescar" class="boton boton-chico" type="button">ACTUALIZAR</button>
+      </div>
+      <p id="fuentes-vacio" class="modulo-desc">Enlaza el precio de una cripto o los titulares de un feed de noticias, y si quieres una nota tuya (p. ej. «Finanzas/Bitcoin»). Solo se consulta internet al abrir el Inicio o al pulsar ACTUALIZAR; sin conexión ves el último valor.</p>
+      <div id="fuentes-lista" class="fuentes"></div>
+      <details id="fuente-nueva-panel" class="meta-nueva-panel">
+        <summary class="boton boton-chico">+ ENLAZAR FUENTE</summary>
+        <form id="fuente-nueva" class="meta-nueva">
+          <input id="fuente-nombre" class="campo" placeholder="Nombre: Bitcoin, Noticias…" maxlength="40" required aria-label="Nombre de la fuente" />
+          <select id="fuente-tipo" class="campo" aria-label="Tipo de fuente">
+            <option value="cripto">Precio de una cripto (CoinGecko)</option>
+            <option value="noticias">Titulares de un feed RSS/Atom</option>
+          </select>
+          <input id="fuente-valor" class="campo" placeholder="bitcoin" maxlength="1000" required aria-label="Moneda o dirección del feed" />
+          <input id="fuente-nota" class="campo" placeholder="Nota enlazada (opcional): Finanzas/Bitcoin" maxlength="200" list="fuente-notas" aria-label="Nota enlazada" />
+          <datalist id="fuente-notas"></datalist>
+          <button class="boton" type="submit">ENLAZAR</button>
+        </form>
+      </details>
+      <p id="fuentes-msg" class="aj-estado" role="status"></p>
+
+      <h2 class="seccion seccion-grande">HÁBITOS</h2>
+      <article class="tarjeta-metas habitos" aria-label="Hábitos del mes">
+        <div class="mes-cabecera">
+          <button id="hab-antes" class="boton boton-chico" type="button" aria-label="Mes anterior">‹</button>
+          <span id="hab-mes" class="mes-nombre"></span>
+          <button id="hab-despues" class="boton boton-chico" type="button" aria-label="Mes siguiente">›</button>
+        </div>
+        <div class="habitos-caja"><table id="habitos-tabla" class="habitos-tabla"></table></div>
+        <form id="habito-nuevo" class="habito-nuevo">
+          <input id="habito-nombre" class="campo" placeholder="Nuevo hábito: leer, meditar, tomar agua…" maxlength="60" required aria-label="Nuevo hábito" />
+          <button class="boton boton-chico" type="submit">AÑADIR</button>
+        </form>
+        <p id="habitos-msg" class="aj-estado" role="status"></p>
+      </article>
 
       <h2 class="seccion seccion-grande">MÓDULOS</h2>
       <nav class="metricas" aria-label="Estado de los módulos">
@@ -130,10 +149,16 @@
           <input id="nueva-ruta" placeholder="Título de la nueva nota" aria-label="Título de la nueva nota" maxlength="100" required />
           <input id="nueva-carpeta" placeholder="Carpeta (opcional)" aria-label="Carpeta de la nueva nota (opcional)" list="carpetas-existentes" maxlength="200" />
           <datalist id="carpetas-existentes"></datalist>
-          <button type="submit" aria-label="Crear nota">+</button>
+          <select id="nueva-tipo" aria-label="Tipo de documento">
+            <option value="">Nota</option>
+            <option value="hoja">Hoja de cálculo</option>
+            <option value="presentacion">Presentación</option>
+          </select>
+          <button type="submit" aria-label="Crear">+</button>
         </form>
         <button id="importar" class="boton boton-chico" type="button" title="Pasa a texto una foto de tus apuntes o un PDF (con Gemini)">IMPORTAR FOTO O PDF</button>
         <input id="importar-archivo" type="file" accept="image/*,application/pdf" hidden />
+        <button id="redes-abrir" class="boton boton-chico" type="button" aria-pressed="false" title="Dibuja a mano redes de ideas y notas">REDES DE IDEAS</button>
         <p id="importar-estado" class="aj-estado" role="status" hidden></p>
         <nav id="arbol" class="arbol" aria-label="Notas"></nav>
       </aside>
@@ -177,6 +202,17 @@
             <input id="formato-tag" class="formato-tag" list="tags-existentes" placeholder="#etiqueta" aria-label="Añadir etiqueta (Enter)" maxlength="60" />
             <datalist id="tags-existentes"></datalist>
           </div>
+          <div id="doc-barra" class="formato doc-barra" role="toolbar" aria-label="Documento" hidden>
+            <span id="doc-tipo" class="panel-titulo"></span>
+            <button id="doc-fila" class="solo-hoja" type="button">+ FILA</button>
+            <button id="doc-columna" class="solo-hoja" type="button">+ COLUMNA</button>
+            <button id="doc-csv" class="solo-hoja" type="button" title="Descarga la hoja con los valores calculados">EXPORTAR CSV</button>
+            <span class="solo-hoja doc-ayuda">Fórmulas: =A1+B1, =SUMA(A1:A9), PROMEDIO, MIN, MAX, CONTAR</span>
+            <button id="doc-diapositiva" class="solo-presentacion" type="button">+ DIAPOSITIVA</button>
+            <button id="doc-presentar" class="solo-presentacion" type="button">▶ PRESENTAR</button>
+            <span class="solo-presentacion doc-ayuda">Separa las diapositivas con una línea ---</span>
+          </div>
+          <div id="hoja-grid" class="hoja-grid" hidden><table id="hoja-tabla" class="hoja-tabla"></table></div>
           <textarea id="editor" spellcheck="false" disabled aria-label="Editor Markdown"></textarea>
           <article id="lectura" class="lectura" hidden></article>
         </div>
@@ -199,6 +235,19 @@
             <button id="ia-aplicar" class="boton boton-chico" type="button">REEMPLAZAR LA NOTA CON ESTO</button>
             <span class="aj-estado">Se puede deshacer con Ctrl+Z o desde VERSIONES.</span>
           </div>
+        </div>
+      </div>
+      <div id="redes" class="redes" hidden>
+        <div class="redes-barra">
+          <select id="red-sel" class="campo" aria-label="Red abierta"></select>
+          <button id="red-nueva" class="boton boton-chico" type="button">+ NUEVA RED</button>
+          <button id="red-eliminar" class="boton boton-chico boton-peligro" type="button" disabled>ELIMINAR</button>
+          <span id="red-msg" class="aj-estado" role="status"></span>
+          <button id="redes-cerrar" class="boton boton-chico" type="button">VOLVER A LAS NOTAS</button>
+        </div>
+        <div class="redes-area">
+          <svg id="red-lienzo" class="red-lienzo" aria-label="Lienzo de la red: clic derecho para crear nodos y conexiones"></svg>
+          <p id="red-vacia" class="red-vacia">Clic derecho para crear un nodo o vincular una nota. Arrastra un nodo para moverlo; arrastra desde su punto del borde (o con Mayús) hasta otro nodo para conectarlos. Clic derecho sobre una conexión para etiquetarla. Doble clic en una nota vinculada para abrirla.</p>
         </div>
       </div>
       <aside class="enlaces-panel">
@@ -447,6 +496,14 @@
       <p id="aj-msg" class="modulo-desc" role="status"></p>
     </section>
 
+    <div id="presentacion" class="presentacion" role="dialog" aria-label="Presentación" tabindex="-1" hidden>
+      <article id="pres-diapo" class="pres-diapo lectura"></article>
+      <div class="pres-pie">
+        <span id="pres-num"></span>
+        <span>← → o clic para avanzar · Esc para salir</span>
+        <button id="pres-salir" class="boton boton-chico" type="button">SALIR</button>
+      </div>
+    </div>
     <nav class="barra-inferior" aria-label="Navegación principal">
       <a href="#" data-modulo="">
         <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>INICIO

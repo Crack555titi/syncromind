@@ -64,6 +64,7 @@ impl Default for Ia {
             // Un modelo de 8B en CPU puede tardar bastante en la primera respuesta.
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(180))
+                .user_agent("SyncroMind") // algunas APIs públicas (CoinGecko) rechazan peticiones sin él
                 .build()
                 .expect("cliente HTTP"),
             config: Mutex::new(None),

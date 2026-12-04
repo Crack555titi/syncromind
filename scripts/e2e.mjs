@@ -143,7 +143,7 @@ await js(`await $.esperar(() => document.readyState === "complete")`);
 await espera(3000); // con la compilación en caché la ventana abre antes de que Vite termine y recarga la página
 
 await paso("Dashboard carga sin datos", async () => {
-  await js(`$.ir(""); await $.esperar(() => $.texto("#ton-total") === "0 KG", 10000, "total 0 KG")`);
+  await js(`$.ir(""); await $.esperar(() => $.texto("#racha-actual") === "0" && $.visible("#habitos-tabla"), 10000, "racha 0 y hábitos")`);
   await captura("dashboard-vacio");
   return await js(`return [$.texto("#m-sesiones"), $.texto("#m-pct"), $.texto("#m-notas"), $.texto("#m-estudio")].join(" · ")`);
 });
@@ -648,10 +648,11 @@ await paso("Sincronización WiFi: código de 6 dígitos que cambia cada 30 s, v�
   return r;
 });
 
-await paso("Sección IA: chat que responde, burbuja movible compartida", async () => {
+await paso("Sección IA: chat que responde, sin burbuja y con iconos limpios", async () => {
   const r = await js(`
     $.ir("#ia"); await $.esperar(() => $.visible("#vista-ia"));
-    if ($.visible(".ia-burbuja")) throw new Error("la burbuja sobra en la sección IA");
+    if (document.querySelector(".ia-burbuja")) throw new Error("la burbuja flotante debería haberse quitado");
+    if (document.querySelectorAll("#ia-chat .chat-boton svg").length !== 4) throw new Error("faltan iconos SVG en el chat");
     const entrada = $.q("#ia-chat .chat-entrada");
     entrada.value = "Respond in English, one word: what color is the sky?";
     $.q("#ia-chat .chat-form").requestSubmit();
@@ -660,15 +661,12 @@ await paso("Sección IA: chat que responde, burbuja movible compartida", async (
       return m.length && m[m.length - 1].textContent.trim();
     }, 180000, "respuesta del chat");
     if (/Ollama no responde/.test(t)) throw new Error(t);
-    $.ir("#boveda"); await $.esperar(() => $.visible(".ia-burbuja"), 3000, "burbuja");
-    $.clic(".ia-burbuja");
-    await $.esperar(() => $.visible(".ia-burbuja-panel") && document.querySelectorAll(".ia-burbuja-panel .chat-usuario").length === 1, 3000, "panel con la misma conversación");
-    $.clic(".ia-burbuja");
     return t.replace(/\\s+/g, " ").slice(0, 60);`);
   return r;
 });
 
 await paso("Bóveda: tamaño de letra, MEJORAR con IA y reemplazar la nota", async () => js(`
+  $.ir("#boveda"); await $.esperar(() => $.visible("#vista-boveda"));
   $.clic('[data-ruta="E2E/Otra"]');
   await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra" && !$.q("#editor").disabled, 8000, "nota Otra");
   const e = $.q("#editor");
@@ -759,8 +757,8 @@ await paso("Inicio: metas de estudio con contador, cronómetro y calendario", as
 
 await paso("Dashboard refleja la actividad", async () => {
   const r = await js(`
-    $.ir(""); await $.esperar(() => $.texto("#m-sesiones") === "1" && $.texto("#ton-total") !== "0 KG", 8000, "resumen actualizado");
-    return [$.texto("#ton-total"), $.texto("#m-sesiones") + " sesión", $.texto("#m-gim"), $.texto("#m-notas")].join(" · ");`);
+    $.ir(""); await $.esperar(() => $.texto("#m-sesiones") === "1" && $.texto("#racha-actual") !== "0", 8000, "resumen actualizado");
+    return ["racha " + $.texto("#racha-actual"), $.texto("#m-sesiones") + " sesión", $.texto("#m-gim"), $.texto("#m-notas")].join(" · ");`);
   await captura("dashboard-final");
   return r;
 });
@@ -809,6 +807,123 @@ await paso("Anotador: con el ratón real, el «+» aparece y se puede alcanzar",
   if (r !== "bloque-mas") throw new Error("bajo el ratón hay: " + r);
   return "el + sigue visible bajo el ratón";
 });
+
+await paso("Inicio: hábitos del mes (marcar y persistir) y panel enlazado con nota", async () => {
+  const r = await js(`
+    $.ir(""); await $.esperar(() => $.visible("#habitos-tabla"));
+    $.escribir("#habito-nombre", "Leer"); $.enviar("#habito-nuevo");
+    const hoy = new Date().getDate();
+    const casilla = () => document.querySelector('#habitos-tabla input[aria-label="Leer · día ' + hoy + '"]');
+    await $.esperar(casilla, 5000, "fila del hábito");
+    casilla().click();
+    await $.esperar(() => casilla().checked && $.texto("#habitos-tabla .habito-total").startsWith("1/"), 5000, "día marcado");
+    $.ir("#boveda"); await $.esperar(() => $.visible("#vista-boveda"));
+    $.ir(""); await $.esperar(() => casilla()?.checked, 5000, "sigue marcado al volver");
+    $.q("#fuente-nueva-panel").open = true;
+    $.escribir("#fuente-nombre", "Noticias"); $.q("#fuente-tipo").value = "noticias"; $.escribir("#fuente-valor", "http://inseguro.example/rss"); $.enviar("#fuente-nueva");
+    await $.esperar(() => $.texto("#fuentes-msg").includes("https://"), 5000, "http rechazado");
+    $.escribir("#fuente-nombre", "Bitcoin"); $.q("#fuente-tipo").value = "cripto"; $.escribir("#fuente-valor", "bitcoin"); $.escribir("#fuente-nota", "Finanzas/Bitcoin"); $.enviar("#fuente-nueva");
+    const t = await $.esperar(() => {
+      const v = document.querySelector("#fuentes-lista .fuente-valor");
+      return v && v.textContent !== "Actualizando…" && v.textContent + " · " + $.texto("#fuentes-lista .fuente-estado");
+    }, 25000, "valor de Bitcoin (o sin conexión)");
+    $.q("#fuentes-lista").scrollIntoView({ block: "start" });
+    return "hábito marcado y guardado · " + t;`);
+  await captura("inicio-panel");
+  await js(`$.clic("#fuentes-lista .fuente .boton");
+    await $.esperar(() => $.texto("#nota-titulo") === "Finanzas/Bitcoin", 8000, "nota enlazada abierta");`);
+  return r;
+});
+
+await paso("Bóveda: red de ideas a mano (clic derecho, conectar arrastrando, etiqueta y abrir nota)", async () => {
+  const base = await js(`
+    $.clic("#redes-abrir"); await $.esperar(() => $.visible("#red-lienzo"), 3000, "lienzo");
+    $.clic("#red-nueva"); await $.esperar(() => $.visible(".red-flotante"), 3000, "nombre");
+    $.q(".red-flotante input").value = "Geografía"; $.q(".red-flotante").requestSubmit();
+    await $.esperar(() => $.q("#red-sel").value === "Geografía", 5000, "red creada");
+    const r = $.q("#red-lienzo").getBoundingClientRect(); return { x: r.left, y: r.top };`);
+  const raton = (type, x, y, extra = {}) => cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, ...extra });
+  const derecho = async (x, y) => { await raton("mousePressed", x, y, { button: "right" }); await raton("mouseReleased", x, y, { button: "right" }); };
+  const [A, B] = [{ x: base.x + 160, y: base.y + 150 }, { x: base.x + 440, y: base.y + 260 }];
+  await derecho(A.x, A.y);
+  await js(`[...document.querySelectorAll(".menu-ia .opcion")].find((b) => b.textContent === "Nuevo nodo").click();
+    await $.esperar(() => $.visible(".red-flotante")); $.q(".red-flotante input").value = "Francia"; $.q(".red-flotante").requestSubmit();
+    await $.esperar(() => document.querySelectorAll(".red-nodo").length === 1, 3000, "nodo de texto");`);
+  await derecho(B.x, B.y);
+  await js(`[...document.querySelectorAll(".menu-ia .opcion")].find((b) => b.textContent === "Vincular una nota…").click();
+    await $.esperar(() => $.visible(".red-flotante")); $.q(".red-flotante input").value = "${NOTA}"; $.q(".red-flotante").requestSubmit();
+    await $.esperar(() => document.querySelectorAll(".red-nodo").length === 2, 3000, "nodo con nota");
+    await new Promise((r) => requestAnimationFrame(r));`);
+  // Mayús + arrastrar de un nodo a otro: conexión.
+  await raton("mousePressed", A.x, A.y, { modifiers: 8 });
+  for (let i = 1; i <= 8; i++) await raton("mouseMoved", A.x + ((B.x - A.x) * i) / 8, A.y + ((B.y - A.y) * i) / 8, { modifiers: 8 });
+  await raton("mouseReleased", B.x, B.y, { modifiers: 8 });
+  await js(`await $.esperar(() => document.querySelectorAll(".red-arista").length === 1, 3000, "conexión");`);
+  await derecho((A.x + B.x) / 2, (A.y + B.y) / 2);
+  await js(`[...document.querySelectorAll(".menu-ia .opcion")].find((b) => b.textContent === "Etiquetar conexión").click();
+    await $.esperar(() => $.visible(".red-flotante")); $.q(".red-flotante input").value = "capital de"; $.q(".red-flotante").requestSubmit();
+    await $.esperar(() => $.texto(".red-etiqueta") === "capital de", 3000, "etiqueta");`);
+  await captura("bóveda-red");
+  return js(`
+    await $.esperar(() => $.texto("#red-msg") === "Guardada y cifrada", 5000, "guardado");
+    const [red] = await window.__TAURI_INTERNALS__.invoke("redes_listar");
+    if (red.nodos.length !== 2 || red.aristas[0]?.etiqueta !== "capital de" || red.nodos[1].nota !== "${NOTA}") throw new Error(JSON.stringify(red));
+    document.querySelector(".red-nodo.con-nota").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}" && !$.visible("#redes"), 5000, "nota abierta desde la red");
+    return "2 nodos · conexión «capital de» · guardada cifrada · doble clic abre la nota";`);
+});
+
+await paso("Bóveda: hoja de cálculo con fórmulas, guardada como tabla Markdown", async () => js(`
+  $.escribir("#nueva-ruta", "Gastos"); $.escribir("#nueva-carpeta", "E2E"); $.q("#nueva-tipo").value = "hoja"; $.enviar("#nueva-nota");
+  await $.esperar(() => $.texto("#nota-titulo") === "E2E/Gastos" && $.visible("#hoja-grid"), 8000, "hoja abierta");
+  if (!$.q("#modo").disabled) throw new Error("LEER debería estar desactivado en una hoja");
+  const celda = (r) => $.q('#hoja-tabla input[aria-label="' + r + '"]');
+  for (const [r, v] of [["A1", "10"], ["A2", "32.5"], ["A3", "=SUMA(A1:A2)"], ["B1", "=A3/0"]]) {
+    const c = celda(r); c.focus(); c.value = v; c.dispatchEvent(new Event("input")); c.blur();
+  }
+  await $.esperar(() => /^42[.,]5$/.test(celda("A3").value) && celda("B1").value === "#DIV/0", 3000, "fórmulas calculadas");
+  $.clic("#doc-fila");
+  await $.esperar(() => document.querySelector('#hoja-tabla input[aria-label="A6"]'), 3000, "fila nueva");
+  const contenido = await $.esperar(async () => {
+    const n = await window.__TAURI_INTERNALS__.invoke("leer_nota", { ruta: "E2E/Gastos" });
+    return n.contenido.includes("| =SUMA(A1:A2) |") && n.contenido;
+  }, 5000, "guardado cifrado");
+  if (!contenido.startsWith("---\\ntipo: hoja\\n---\\n| A | B | C | D |")) throw new Error(contenido.slice(0, 80));
+  return "A3 = " + celda("A3").value + " · B1 = #DIV/0 · 6 filas guardadas";`));
+
+await paso("Bóveda: presentación con diapositivas y modo PRESENTAR", async () => {
+  const r = await js(`
+    $.escribir("#nueva-ruta", "Clase"); $.escribir("#nueva-carpeta", "E2E"); $.q("#nueva-tipo").value = "presentacion"; $.enviar("#nueva-nota");
+    await $.esperar(() => $.texto("#nota-titulo") === "E2E/Clase" && $.visible("#doc-presentar"), 8000, "presentación abierta");
+    $.clic("#doc-diapositiva");
+    $.clic("#doc-presentar");
+    await $.esperar(() => $.visible("#pres-diapo") && $.texto("#pres-num") === "1 / 3", 3000, "primera diapositiva");
+    const titulo = $.texto("#pres-diapo h1");
+    const tecla = (key) => $.q("#presentacion").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    tecla("ArrowRight"); tecla("ArrowRight"); tecla("ArrowRight");
+    await $.esperar(() => $.texto("#pres-num") === "3 / 3" && $.texto("#pres-diapo h2") === "Nueva diapositiva", 3000, "última diapositiva");
+    return titulo + " → 3 / 3";`);
+  await captura("presentacion");
+  await js(`$.q("#presentacion").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await $.esperar(() => !$.visible("#presentacion"), 3000, "salir con Esc");`);
+  return r;
+});
+
+await paso("Bóveda: [[nota#sección]] lleva al título", async () => js(`
+  const e = $.q("#editor");
+  $.clic('[data-ruta="E2E/Gastos"]'); await $.esperar(() => $.texto("#nota-titulo") === "E2E/Gastos");
+  $.clic('[data-ruta="${NOTA}"]'); await $.esperar(() => $.texto("#nota-titulo") === "${NOTA}" && !e.disabled, 8000, "nota");
+  const antes = e.value;
+  e.value = antes + "\\n\\n## Parte dos\\n\\nVer [[${NOTA}#Parte dos]]\\n"; e.dispatchEvent(new Event("input"));
+  $.clic("#modo");
+  const a = await $.esperar(() => document.querySelector('#lectura a[data-seccion="Parte dos"]'), 3000, "enlace con sección");
+  if (a.textContent !== "${NOTA} › Parte dos") throw new Error(a.textContent);
+  a.click();
+  const h = await $.esperar(() => [...document.querySelectorAll("#lectura h2")].find((x) => x.textContent === "Parte dos"), 5000, "título de la sección");
+  const arriba = Math.round(h.getBoundingClientRect().top - $.q("#lectura").closest(".hoja").getBoundingClientRect().top);
+  $.clic("#modo");
+  e.value = antes; e.dispatchEvent(new Event("input")); // deja la nota como estaba
+  return "enlace «" + a.textContent + "» · título a " + arriba + " px del borde";`));
 
 await paso("Sin errores en la consola", async () => {
   if (erroresConsola.length) throw new Error(erroresConsola.slice(0, 3).join(" | "));

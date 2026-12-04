@@ -1,12 +1,15 @@
 mod boveda;
 mod calendario;
 mod estudio;
+mod fuentes;
 mod gimnasio;
+mod habitos;
 mod ia;
 mod indice;
 pub mod mcp;
 mod metas;
 mod plantillas;
+mod redes;
 mod secreto;
 mod sincro;
 
@@ -524,6 +527,103 @@ fn metas_eliminar(
 }
 
 #[tauri::command]
+fn habitos_listar(
+    b: State<Boveda>,
+    h: State<habitos::Habitos>,
+) -> Result<Vec<habitos::Habito>, String> {
+    h.listar(&b)
+}
+
+#[tauri::command]
+fn habitos_crear(
+    b: State<Boveda>,
+    h: State<habitos::Habitos>,
+    nombre: String,
+) -> Result<Vec<habitos::Habito>, String> {
+    h.crear(&b, &nombre)
+}
+
+#[tauri::command]
+fn habitos_marcar(
+    b: State<Boveda>,
+    h: State<habitos::Habitos>,
+    id: u64,
+    fecha: String,
+) -> Result<Vec<habitos::Habito>, String> {
+    h.marcar(&b, id, &fecha)
+}
+
+#[tauri::command]
+fn habitos_eliminar(
+    b: State<Boveda>,
+    h: State<habitos::Habitos>,
+    id: u64,
+) -> Result<Vec<habitos::Habito>, String> {
+    h.eliminar(&b, id)
+}
+
+#[tauri::command]
+fn fuentes_listar(
+    b: State<Boveda>,
+    f: State<fuentes::Fuentes>,
+) -> Result<Vec<fuentes::Fuente>, String> {
+    f.listar(&b)
+}
+
+#[tauri::command]
+fn fuentes_crear(
+    b: State<Boveda>,
+    f: State<fuentes::Fuentes>,
+    nombre: String,
+    tipo: fuentes::Tipo,
+    valor: String,
+    nota: Option<String>,
+) -> Result<Vec<fuentes::Fuente>, String> {
+    f.crear(&b, &nombre, tipo, &valor, nota)
+}
+
+#[tauri::command]
+fn fuentes_eliminar(
+    b: State<Boveda>,
+    f: State<fuentes::Fuentes>,
+    id: u64,
+) -> Result<Vec<fuentes::Fuente>, String> {
+    f.eliminar(&b, id)
+}
+
+#[tauri::command]
+async fn fuentes_actualizar(
+    b: State<'_, Boveda>,
+    f: State<'_, fuentes::Fuentes>,
+    ia: State<'_, Ia>,
+) -> Result<Vec<fuentes::Fuente>, String> {
+    f.actualizar(&b, &ia.http()).await
+}
+
+#[tauri::command]
+fn redes_listar(b: State<Boveda>, r: State<redes::Redes>) -> Result<Vec<redes::Red>, String> {
+    r.listar(&b)
+}
+
+#[tauri::command]
+fn redes_guardar(
+    b: State<Boveda>,
+    r: State<redes::Redes>,
+    red: redes::Red,
+) -> Result<Vec<redes::Red>, String> {
+    r.guardar(&b, red)
+}
+
+#[tauri::command]
+fn redes_eliminar(
+    b: State<Boveda>,
+    r: State<redes::Redes>,
+    nombre: String,
+) -> Result<Vec<redes::Red>, String> {
+    r.eliminar(&b, &nombre)
+}
+
+#[tauri::command]
 fn calendario_conectado(b: State<Boveda>) -> Result<bool, String> {
     Ok(calendario::url(&b)?.is_some())
 }
@@ -686,6 +786,9 @@ pub fn run() {
     builder
         .manage(Estudio::default())
         .manage(metas::Metas::default())
+        .manage(habitos::Habitos::default())
+        .manage(fuentes::Fuentes::default())
+        .manage(redes::Redes::default())
         .manage(Gimnasio::default())
         .manage(Ia::default())
         .setup(|app| {
@@ -724,6 +827,17 @@ pub fn run() {
             metas_sumar,
             metas_cronometro,
             metas_eliminar,
+            habitos_listar,
+            habitos_crear,
+            habitos_marcar,
+            habitos_eliminar,
+            fuentes_listar,
+            fuentes_crear,
+            fuentes_eliminar,
+            fuentes_actualizar,
+            redes_listar,
+            redes_guardar,
+            redes_eliminar,
             calendario_guardar,
             calendario_eventos,
             conexiones,

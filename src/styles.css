@@ -77,14 +77,6 @@ body { display: flex; flex-direction: column; }
 }
 .seccion-grande { margin: 0.25rem 0 0; font-size: 1.6rem; font-weight: 600; letter-spacing: 0.04em; }
 
-.grafico { padding: 1rem 1.25rem 0.5rem; }
-.grafico-cabecera { display: flex; justify-content: space-between; font-size: 0.95rem; letter-spacing: 0.06em; }
-.grafico-valor { color: var(--acero); font-weight: 600; font-size: 1.1rem; }
-#grafico { display: block; width: 100%; height: auto; margin-top: 0.5rem; }
-.grafico-guia { stroke: var(--trazo); stroke-width: 1; }
-.grafico-texto { fill: var(--texto); opacity: 0.55; font-size: 12px; }
-.grafico-linea { fill: none; stroke: var(--acero); stroke-width: 2.5; }
-.grafico-punto { fill: var(--tarjeta); stroke: var(--texto); stroke-width: 2; }
 
 .mosaico { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
 .baldosa {
@@ -814,9 +806,6 @@ body {
 .escudo { filter: drop-shadow(0 0 6px rgba(77, 118, 161, 0.55)); }
 
 /* Gráfico con línea luminosa */
-.grafico-linea { filter: drop-shadow(0 0 6px rgba(77, 118, 161, 0.9)); stroke-linecap: round; }
-.grafico-punto { stroke: var(--acero); stroke-width: 2.5; filter: drop-shadow(0 0 4px rgba(77, 118, 161, 0.9)); }
-.grafico-valor { text-shadow: 0 0 14px rgba(77, 118, 161, 0.6); }
 
 /* Métricas: relleno degradado */
 .metrica-relleno { background: linear-gradient(90deg, rgba(77, 118, 161, 0.95), rgba(77, 118, 161, 0.55)); box-shadow: 0 0 16px rgba(77, 118, 161, 0.4); }
@@ -1122,40 +1111,22 @@ mark { color: inherit; background: rgba(77, 118, 161, 0.45); border-radius: 3px;
 .chat-ia.pensando { opacity: 0.6; }
 .chat-form { display: flex; gap: 0.4rem; align-items: flex-end; }
 .chat-entrada { flex: 1; min-width: 0; resize: none; max-height: 8rem; field-sizing: content; text-align: left; }
-.chat-boton { min-width: 2.2rem; }
-.chat-boton.grabando { border-color: var(--acero); background: var(--acero-suave); }
-.ia-burbuja {
-  position: fixed;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  color: var(--texto);
-  background: var(--acero);
-  border: 0;
-  border-radius: 50%;
-  box-shadow: 0 8px 24px rgba(18, 20, 24, 0.6);
-  cursor: grab;
-  touch-action: none;
+.chat-form { align-items: center; padding: 0.35rem; background: var(--tarjeta); border: 1px solid var(--trazo); border-radius: 999px; }
+.chat-form:focus-within { border-color: var(--acero); }
+.chat-form .chat-entrada { flex: 1; border: 0; background: transparent; box-shadow: none; resize: none; }
+.chat-herramientas { display: flex; gap: 0.15rem; }
+.chat-boton {
+  display: inline-grid; place-items: center; width: 2.3rem; height: 2.3rem; padding: 0; flex: none;
+  background: none; border: 0; border-radius: 50%; color: var(--texto); cursor: pointer; opacity: 0.7;
+  transition: background 140ms ease, opacity 140ms ease;
 }
-.ia-burbuja[hidden] { display: none; }
-.ia-burbuja .icono { width: 26px; height: 26px; opacity: 1; }
-.ia-burbuja:focus-visible { outline: 2px solid var(--texto); outline-offset: 3px; }
-.ia-burbuja-panel {
-  position: fixed;
-  z-index: 41;
-  width: min(360px, calc(100vw - 16px));
-  height: min(480px, 70vh);
-  padding: 0.6rem;
-  background: var(--estructura);
-  border: 1px solid var(--trazo);
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(18, 20, 24, 0.7);
-}
-.ia-burbuja-panel[hidden] { display: none; }
-.ia-burbuja-panel .chat-form { flex-wrap: wrap; }
+.chat-boton .icono { width: 20px; height: 20px; opacity: 1; }
+.chat-boton:hover, .chat-boton:focus-visible { outline: none; opacity: 1; background: var(--acero-suave); }
+.chat-boton[aria-pressed="true"] { opacity: 1; color: var(--acero); }
+.chat-boton.grabando { opacity: 1; color: var(--acero); background: var(--acero-suave); }
+.chat-enviar { background: var(--acero); color: var(--texto); opacity: 1; }
+.chat-enviar:hover, .chat-enviar:focus-visible { background: var(--acero); filter: brightness(1.15); }
+.chat-enviar:disabled { opacity: 0.4; cursor: default; }
 
 /* ---- Pizarra ---- */
 .pizarra { display: flex; flex-direction: column; gap: 0.6rem; max-width: 960px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem; }
@@ -1215,3 +1186,100 @@ mark { color: inherit; background: rgba(77, 118, 161, 0.45); border-radius: 3px;
 
 /* La interfaz (botones, barras, títulos) no se selecciona al arrastrar: solo el contenido. */
 button, .barra, .barra-inferior, .panel-titulo, .seccion, .mes-dias, summary { user-select: none; -webkit-user-select: none; }
+
+/* ---------- Inicio: racha, panel enlazado y hábitos ---------- */
+.racha-datos { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.72rem; letter-spacing: 0.06em; opacity: 0.85; }
+.racha-datos b { font-weight: 600; letter-spacing: normal; }
+.racha-datos b::first-letter { text-transform: uppercase; }
+.seccion-fila { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.fuentes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; }
+.fuentes:empty { display: none; }
+.fuente { display: flex; flex-direction: column; gap: 0.4rem; padding: 1rem; background: var(--tarjeta); border: 1px solid var(--trazo); border-radius: var(--radio); min-width: 0; }
+.fuente-cabecera { display: flex; align-items: center; justify-content: space-between; }
+.fuente-cabecera .panel-titulo { padding: 0; }
+.fuente-valor { font-size: 1.7rem; font-weight: 500; color: var(--acero); }
+.fuente-titular { line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fuente-estado { font-size: 0.72rem; opacity: 0.6; }
+.fuente.sin-conexion .fuente-valor { color: var(--texto); opacity: 0.6; }
+.fuente .boton { align-self: flex-start; }
+.habitos { gap: 0.75rem; }
+.habitos-caja { overflow-x: auto; }
+.habitos-tabla { width: 100%; border-collapse: collapse; font-size: 0.72rem; }
+.habitos-tabla th, .habitos-tabla td { padding: 0.12rem 0.08rem; text-align: center; font-weight: 400; }
+.habitos-tabla thead th { opacity: 0.55; }
+.habitos-tabla th.hoy, .habitos-tabla td.hoy { background: var(--acero-suave); }
+.habitos-tabla thead th.hoy { color: var(--acero); opacity: 1; font-weight: 700; }
+.habitos-tabla tbody th { display: flex; align-items: center; gap: 0.3rem; min-width: 7rem; max-width: 12rem; padding-right: 0.6rem; text-align: left; font-size: 0.85rem; }
+.habitos-tabla tbody th span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.habito-casilla {
+  appearance: none; display: block; width: 1rem; height: 1rem; margin: 0 auto; cursor: pointer;
+  border: 1px solid var(--trazo); border-radius: 4px; background: var(--espacio);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.habito-casilla:hover, .habito-casilla:focus-visible { outline: none; border-color: var(--acero); }
+.habito-casilla:checked { background: var(--acero); border-color: var(--acero); }
+.habito-total { padding-left: 0.5rem !important; opacity: 0.7; white-space: nowrap; }
+.habito-vacio { padding: 0.75rem 0 !important; text-align: left !important; opacity: 0.6; }
+.habito-borrar { margin-left: auto; padding: 0 0.3rem; background: none; border: 0; color: var(--texto); opacity: 0.35; cursor: pointer; font-size: 1rem; }
+.habito-borrar:hover, .habito-borrar:focus-visible { opacity: 1; }
+.habito-nuevo { display: flex; gap: 0.5rem; }
+.habito-nuevo .campo { flex: 1; text-align: left; }
+
+/* ---------- Bóveda: redes de ideas ---------- */
+.boveda.con-red .editor-panel, .boveda.con-red .enlaces-panel { display: none; }
+.redes { grid-column: 2 / -1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.redes[hidden] { display: none; }
+.redes-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 1rem; border-bottom: 1px solid var(--trazo); }
+.redes-barra #red-sel { width: auto; min-width: 10rem; text-align: left; }
+.redes-barra #redes-cerrar { margin-left: auto; }
+.redes-area { position: relative; flex: 1; min-height: 360px; }
+.red-lienzo { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; }
+.red-lienzo:active { cursor: grabbing; }
+.red-vacia { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 34rem; margin: 0; text-align: center; line-height: 1.6; opacity: 0.55; pointer-events: none; }
+.red-linea { stroke: var(--texto); stroke-opacity: 0.35; stroke-width: 1.5; }
+.red-tendiendo { stroke: var(--acero); stroke-opacity: 1; stroke-dasharray: 5 4; }
+.red-toque { stroke: transparent; stroke-width: 14; cursor: context-menu; }
+.red-arista:hover .red-linea { stroke: var(--acero); stroke-opacity: 1; }
+.red-etiqueta { fill: var(--texto); font-size: 11px; opacity: 0.75; paint-order: stroke; stroke: var(--espacio); stroke-width: 4px; }
+.red-nodo { cursor: move; outline: none; }
+.red-nodo rect { fill: var(--tarjeta); stroke: var(--trazo); stroke-width: 1; }
+.red-nodo text { fill: var(--texto); font-size: 13px; pointer-events: none; }
+.red-nodo.con-nota rect { stroke: var(--acero); }
+.red-nodo.con-nota text { fill: var(--acero); }
+.red-nodo:hover rect, .red-nodo:focus-visible rect, .red-nodo.origen rect { stroke: var(--acero); stroke-width: 2; }
+.red-puerto { fill: var(--estructura); stroke: var(--acero); stroke-width: 1.5; cursor: crosshair; opacity: 0; transition: opacity 120ms ease; }
+.red-nodo:hover .red-puerto, .red-nodo.origen .red-puerto { opacity: 1; }
+.red-flotante { width: 16rem; }
+@media (max-width: 760px) { .redes { grid-column: 1; } }
+
+/* ---------- Bóveda: hojas de cálculo y presentaciones ---------- */
+.nueva-nota select {
+  flex: 1 1 100%; order: 1; min-width: 0; padding: 0.4rem 0.5rem; font: inherit; font-size: 0.85rem;
+  color: var(--texto); background: var(--tarjeta); border: 1px solid var(--trazo); border-radius: 8px;
+}
+.nueva-nota select:focus-visible { outline: none; border-color: var(--acero); }
+.doc-barra[data-tipo="hoja"] .solo-presentacion, .doc-barra[data-tipo="presentacion"] .solo-hoja { display: none; }
+.doc-barra .panel-titulo { padding: 0 0.4rem; color: var(--acero); opacity: 1; }
+.doc-ayuda { font-size: 0.72rem; opacity: 0.55; padding: 0 0.4rem; }
+.hoja-grid { overflow: auto; max-height: 100%; border: 1px solid var(--trazo); border-radius: 8px; }
+.hoja-grid[hidden] { display: none; }
+.hoja-tabla { border-collapse: collapse; font-size: 0.85rem; }
+.hoja-tabla th { position: sticky; top: 0; z-index: 1; padding: 0.3rem 0.5rem; background: var(--estructura); font-weight: 500; font-size: 0.72rem; opacity: 0.85; border: 1px solid var(--trazo); }
+.hoja-tabla tbody th { position: sticky; left: 0; top: auto; text-align: right; }
+.hoja-tabla td { padding: 0; border: 1px solid var(--trazo); }
+.celda { width: 8.5rem; padding: 0.35rem 0.5rem; font: inherit; color: var(--texto); background: transparent; border: 0; }
+.celda.numero { text-align: right; font-variant-numeric: tabular-nums; }
+.celda.formula { color: var(--acero); }
+.celda:focus { outline: 2px solid var(--acero); outline-offset: -2px; background: var(--tarjeta); color: var(--texto); text-align: left; }
+.presentacion {
+  position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column;
+  background: var(--espacio); outline: none; cursor: pointer;
+}
+.presentacion[hidden] { display: none; }
+.pres-diapo {
+  flex: 1; display: flex; flex-direction: column; justify-content: center;
+  width: min(60rem, 88vw); margin: 0 auto; padding: 0; font-size: clamp(1.1rem, 2.4vw, 1.8rem); overflow: auto;
+}
+.pres-diapo h1 { font-size: 2.2em; color: var(--acero); }
+.pres-pie { display: flex; align-items: center; gap: 1.5rem; padding: 0.8rem 1.5rem; font-size: 0.8rem; opacity: 0.6; border-top: 1px solid var(--trazo); }
+.pres-pie button { margin-left: auto; }
