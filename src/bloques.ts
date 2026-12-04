@@ -635,6 +635,31 @@ export function crearBloques(raiz: HTMLElement, fuente: HTMLTextAreaElement, pro
         burbuja.hidden = true;
       }
     },
+    /** Recuerda la selección actual y devuelve con qué reemplazarla más tarde (texto de la IA). */
+    capturar(): ((md: string) => void) | null {
+      if (elegidos.length) {
+        const lista = [...elegidos];
+        return (md) => {
+          if (!lista[0].isConnected) return;
+          lista[0].before(...parsear(md).map(crear));
+          lista.forEach((b) => b.remove());
+          soltarBloques();
+          sincronizar();
+        };
+      }
+      const s = textoSeleccionado();
+      if (!s) return null;
+      const rango = s.getRangeAt(0).cloneRange();
+      const t = (rango.startContainer instanceof Element ? rango.startContainer : rango.startContainer.parentElement)!.closest<HTMLElement>(".texto")!;
+      return (md) => {
+        if (!t.isConnected) return;
+        rango.deleteContents();
+        rango.insertNode(document.createTextNode(md.replace(/\s*\n+\s*/g, " "))); // un bloque es una sola línea
+        t.normalize();
+        sincronizar();
+        pintarVista(t.closest(".bloque")!);
+      };
+    },
     /** Texto seleccionado ahora (o el Markdown de los bloques elegidos), para el menú de IA. */
     seleccion() {
       return elegidos.length ? markdownElegido() : textoSeleccionado()?.toString() ?? "";

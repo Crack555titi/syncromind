@@ -684,6 +684,81 @@ await paso("Sincronización WiFi: código de 6 dígitos que cambia cada 30 s, v�
   return r;
 });
 
+await paso("Sección IA: chat que responde, burbuja movible compartida", async () => {
+  const r = await js(`
+    $.ir("#ia"); await $.esperar(() => $.visible("#vista-ia"));
+    if ($.visible(".ia-burbuja")) throw new Error("la burbuja sobra en la sección IA");
+    const entrada = $.q("#ia-chat .chat-entrada");
+    entrada.value = "Respond in English, one word: what color is the sky?";
+    $.q("#ia-chat .chat-form").requestSubmit();
+    const t = await $.esperar(() => {
+      const m = [...document.querySelectorAll("#ia-chat .chat-ia:not(.pensando)")];
+      return m.length && m[m.length - 1].textContent.trim();
+    }, 180000, "respuesta del chat");
+    if (/Ollama no responde/.test(t)) throw new Error(t);
+    $.ir("#boveda"); await $.esperar(() => $.visible(".ia-burbuja"), 3000, "burbuja");
+    $.clic(".ia-burbuja");
+    await $.esperar(() => $.visible(".ia-burbuja-panel") && document.querySelectorAll(".ia-burbuja-panel .chat-usuario").length === 1, 3000, "panel con la misma conversación");
+    $.clic(".ia-burbuja");
+    return t.replace(/\\s+/g, " ").slice(0, 60);`);
+  return r;
+});
+
+await paso("Bóveda: tamaño de letra, MEJORAR con IA y reemplazar la nota", async () => js(`
+  $.clic('[data-ruta="E2E/Otra"]');
+  await $.esperar(() => $.texto("#nota-titulo") === "E2E/Otra" && !$.q("#editor").disabled, 8000, "nota Otra");
+  const e = $.q("#editor");
+  const antes = parseFloat(getComputedStyle(e).fontSize);
+  const t = $.q(".selector-tamano"); t.value = "1.3"; t.dispatchEvent(new Event("change"));
+  if (!(parseFloat(getComputedStyle(e).fontSize) > antes * 1.2)) throw new Error("el tamaño no cambió");
+  t.value = "1"; t.dispatchEvent(new Event("change"));
+  $.escribir("#editor", "ola, esto es una prueva de redaccion");
+  $.clic('.ia-acciones > [data-accion="mejorar"]');
+  await $.esperar(() => !$.q("#ia-respuesta").classList.contains("pensando") && $.visible("#ia-aplicar-fila"), 180000, "propuesta de la IA");
+  const propuesta = $.texto("#ia-respuesta");
+  $.clic("#ia-aplicar");
+  if (e.value.trim() !== propuesta) throw new Error("no reemplazó: " + JSON.stringify(e.value.slice(0, 60)));
+  return propuesta.slice(0, 60);`));
+
+await paso("Bóveda: importar foto/PDF (sin clave de Gemini avisa cómo activarlo)", async () => js(`
+  const dt = new DataTransfer();
+  dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "apunte (1).png", { type: "image/png" }));
+  const i = $.q("#importar-archivo"); i.files = dt.files; i.dispatchEvent(new Event("change"));
+  const t = await $.esperar(() => { const x = $.texto("#importar-estado"); return !x.startsWith("Leyendo") && x; }, 60000, "resultado de importar");
+  if (!/Gemini|Listo: Importados\\/apunte \\(1\\)/.test(t)) throw new Error(t);
+  return t;`));
+
+await paso("Pizarra: dibujar, deshacer y revisar con IA", async () => {
+  const r = await js(`
+    $.ir("#estudio"); await $.esperar(() => $.visible("#vista-estudio"));
+    $.clic("#pizarra-boton");
+    await $.esperar(() => $.visible("#pizarra-lienzo") && !$.visible(".pagina"), 3000, "pizarra abierta");
+    const c = $.q("#pizarra-lienzo"); const b = c.getBoundingClientRect();
+    const ev = (tipo, x, y) => c.dispatchEvent(new PointerEvent(tipo, { bubbles: true, pointerId: 1, clientX: b.left + x, clientY: b.top + y }));
+    ev("pointerdown", 40, 40); for (let i = 1; i < 20; i++) ev("pointermove", 40 + i * 8, 40 + i * 3); ev("pointerup", 200, 100);
+    const px = c.getContext("2d").getImageData(Math.round(80 * devicePixelRatio), Math.round(55 * devicePixelRatio), 1, 1).data;
+    if (px[0] < 150) throw new Error("no se dibujó el trazo");
+    $.clic('[data-accion="revisar"]');
+    const t = await $.esperar(() => !$.q("#pizarra-salida").classList.contains("pensando") && $.texto("#pizarra-salida"), 120000, "respuesta");
+    $.clic("#pizarra-boton");
+    await $.esperar(() => $.visible(".pagina"), 3000, "volver a la página");
+    return t.replace(/\\s+/g, " ").slice(0, 70);`);
+  return r;
+});
+
+await paso("Calendario: valida el enlace, se conecta y aparece en Inicio; desconectar", async () => js(`
+  $.ir("#ajustes"); await $.esperar(() => $.visible("#aj-calendario"));
+  $.escribir("#aj-cal-url", "http://inseguro.com/a.ics"); $.enviar("#aj-cal-form");
+  await $.esperar(() => $.texto("#aj-cal-estado").includes("https://"), 5000, "rechazo");
+  $.escribir("#aj-cal-url", "https://127.0.0.1:9/basic.ics"); $.enviar("#aj-cal-form");
+  await $.esperar(() => $.texto("#aj-cal-estado").startsWith("Conectado"), 5000, "conectado");
+  $.ir(""); await $.esperar(() => $.visible("#cal-titulo") && $.texto("#cal-eventos"), 20000, "eventos en Inicio");
+  const t = $.texto("#cal-eventos");
+  $.ir("#ajustes"); await $.esperar(() => $.visible("#aj-cal-quitar"), 5000, "botón desconectar");
+  $.clic("#aj-cal-quitar");
+  await $.esperar(() => $.texto("#aj-cal-estado") === "Sin conectar.", 5000, "desconectado");
+  return "Inicio: " + t.slice(0, 60);`));
+
 await paso("Dashboard refleja la actividad", async () => {
   const r = await js(`
     $.ir(""); await $.esperar(() => $.texto("#m-sesiones") === "1" && $.texto("#ton-total") !== "0 KG", 8000, "resumen actualizado");
@@ -691,6 +766,20 @@ await paso("Dashboard refleja la actividad", async () => {
   await captura("dashboard-final");
   return r;
 });
+
+await paso("Plantillas eliminadas no reaparecen", async () => js(`
+  $.ir("#boveda"); await $.esperar(() => $.visible("#vista-boveda"));
+  window.confirm = () => true;
+  const sum = [...document.querySelectorAll("#arbol summary")].find((s) => s.querySelector("span")?.textContent === "_plantillas");
+  sum.querySelector(".carpeta-borrar").click();
+  await $.esperar(() => document.querySelector("dialog.dialogo[open]"), 3000, "aviso");
+  document.querySelector("dialog.dialogo[open] .boton-critico").click();
+  await $.esperar(() => ![...document.querySelectorAll("#arbol .nota")].some((b) => b.dataset.ruta.startsWith("_plantillas/")), 8000, "eliminadas");
+  $.ir("#estudio"); await $.esperar(() => $.visible("#vista-estudio"));
+  await new Promise((r) => setTimeout(r, 1500));
+  $.ir("#boveda"); await new Promise((r) => setTimeout(r, 1500));
+  if ([...document.querySelectorAll("#arbol .nota")].some((b) => b.dataset.ruta.startsWith("_plantillas/"))) throw new Error("volvieron a aparecer");
+  return "siguen eliminadas";`));
 
 await paso("Sin errores en la consola", async () => {
   if (erroresConsola.length) throw new Error(erroresConsola.slice(0, 3).join(" | "));

@@ -6,6 +6,8 @@ import { crearBloques } from "./bloques";
 import { confirmar } from "./confirmar";
 import "./fuente";
 import { menuIa } from "./menu-ia";
+import { fijarNotaAbierta } from "./chat";
+import { montarPizarra } from "./pizarra";
 import { crearEditor } from "./editor";
 
 interface Vista {
@@ -52,7 +54,19 @@ const bloques = crearBloques($("bloques"), editor, $("propiedades"));
 const plantilla = $<HTMLSelectElement>("plantilla");
 let bloqueado = false;
 $("bloques").addEventListener("focusout", () => ed.guardar());
-menuIa($("bloques"), () => (bloqueado ? null : ed.ruta), () => bloques.seleccion());
+menuIa($("bloques"), () => (bloqueado ? null : ed.ruta), () => bloques.seleccion(), () => bloques.capturar());
+
+// Pizarra: reemplaza la página mientras está abierta.
+const pizarraBoton = $<HTMLButtonElement>("pizarra-boton");
+const pizarra = montarPizarra($<HTMLCanvasElement>("pizarra-lienzo"), $("pizarra-controles"), $("pizarra-salida"));
+pizarraBoton.addEventListener("click", () => {
+  const abierta = pizarraBoton.getAttribute("aria-pressed") !== "true";
+  pizarraBoton.setAttribute("aria-pressed", String(abierta));
+  pizarraBoton.textContent = abierta ? "VOLVER A LA PÁGINA" : "PIZARRA";
+  $("pizarra").hidden = !abierta;
+  document.querySelector<HTMLElement>(".pagina")!.hidden = abierta;
+  if (abierta) pizarra.ajustar();
+});
 
 function dibujar(restante: number, tot: number) {
   const s = Math.ceil(Math.max(restante, 0) / 1000);
@@ -132,6 +146,7 @@ async function sincronizar() {
 async function abrirPagina(ruta: string) {
   const nota = await ed.abrir(ruta);
   const actual = ed.ruta;
+  fijarNotaAbierta(actual);
   paginaVacia.hidden = !!actual;
   paginaRuta.textContent = actual ? actual.split("/").slice(0, -1).join(" / ") : "";
   paginaTitulo.textContent = actual ? actual.split("/").pop()! : "Sin página";
@@ -244,6 +259,7 @@ const eliminarPagina = $<HTMLButtonElement>("eliminar-pagina");
 
 function cerrarPagina() {
   ed.cerrar();
+  fijarNotaAbierta(null);
   paginaVacia.hidden = false;
   paginaRuta.textContent = "";
   paginaTitulo.textContent = "Sin página";

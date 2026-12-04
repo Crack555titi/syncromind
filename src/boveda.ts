@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirmar } from "./confirmar";
 import "./fuente";
 import { menuIa } from "./menu-ia";
+import { base64, fijarNotaAbierta } from "./chat";
 import { autocompletarEnlaces, crearEditor } from "./editor";
 import { dibujarGrafo } from "./grafo";
 import { consultar } from "./ia";
@@ -103,6 +104,7 @@ async function abrir(ruta: string) {
   ocultarCandado();
   const nota = await ed.abrir(ruta);
   const actual = ed.ruta ?? ruta;
+  fijarNotaAbierta(ed.ruta);
   tituloNota.textContent = actual;
   tituloInline.textContent = actual.split("/").pop()!;
   marcarActiva(ed.ruta);
@@ -414,10 +416,52 @@ const iaBotones = document.querySelectorAll<HTMLButtonElement>(".ia-panel button
 const iaRespuesta = $("ia-respuesta");
 const iaPregunta = $<HTMLInputElement>("ia-pregunta");
 
-function preguntarIa(accion: string) {
-  if (!ed.ruta) return;
-  consultar(iaRespuesta, iaBotones, "ia_nota", { ruta: ed.ruta, accion, pregunta: iaPregunta.value });
+const aplicarFila = $("ia-aplicar-fila");
+let propuesta: { ruta: string; texto: string } | null = null;
+
+async function preguntarIa(accion: string) {
+  const ruta = ed.ruta;
+  if (!ruta) return;
+  aplicarFila.hidden = true;
+  iaBotones.forEach((b) => (b.disabled = true)); // ya ocupado mientras se guarda
+  iaRespuesta.classList.add("pensando");
+  await ed.guardar(); // la IA lee lo último escrito
+  const t = await consultar(iaRespuesta, iaBotones, "ia_nota", { ruta, accion, pregunta: iaPregunta.value });
+  // MEJORAR / DAR FORMATO proponen un texto nuevo: se aplica solo si el usuario lo pide.
+  propuesta = t && (accion === "mejorar" || accion === "formato") ? { ruta, texto: t } : null;
+  aplicarFila.hidden = !propuesta;
 }
+$("ia-aplicar").addEventListener("click", () => {
+  if (!propuesta || propuesta.ruta !== ed.ruta) return;
+  fijarModo(false);
+  escribir(0, editor.value.length, propuesta.texto); // como si se tecleara: Ctrl+Z lo deshace
+  propuesta = null;
+  aplicarFila.hidden = true;
+});
+
+// ---- Importar foto de apuntes o PDF → nota con el texto (Gemini) ----
+const importarArchivo = $<HTMLInputElement>("importar-archivo");
+const importarEstado = $("importar-estado");
+$("importar").addEventListener("click", () => importarArchivo.click());
+importarArchivo.addEventListener("change", async () => {
+  const f = importarArchivo.files?.[0];
+  importarArchivo.value = "";
+  if (!f) return;
+  const boton = $<HTMLButtonElement>("importar");
+  boton.disabled = true;
+  importarEstado.hidden = false;
+  importarEstado.textContent = `Leyendo «${f.name}» con IA… (puede tardar)`;
+  try {
+    const ruta = await invoke<string>("importar_archivo", { nombre: f.name, mime: f.type || "application/octet-stream", datos: await base64(f) });
+    importarEstado.textContent = `Listo: ${ruta}`;
+    await refrescarArbol();
+    await abrir(ruta);
+  } catch (e) {
+    importarEstado.textContent = String(e);
+  } finally {
+    boton.disabled = false;
+  }
+});
 document.querySelectorAll<HTMLButtonElement>(".ia-acciones > button").forEach((b) =>
   b.addEventListener("click", () => preguntarIa(b.dataset.accion!)));
 $("ia-form").addEventListener("submit", (e) => {
@@ -436,6 +480,7 @@ window.addEventListener("syncromind:sincronizado", (e) => {
 // ---- Eliminar para siempre (con aviso) ----
 function cerrarNota() {
   ed.cerrar();
+  fijarNotaAbierta(null);
   tituloNota.textContent = "Selecciona o crea una nota";
   tituloInline.textContent = "";
   [modo, eliminarNota, ...iaBotones].forEach((b) => (b.disabled = true));
@@ -560,7 +605,10 @@ editor.addEventListener("keydown", (e) => {
 });
 
 // Clic derecho sobre una selección: preguntarle a la IA (en edición o en lectura).
-menuIa(editor, () => ed.ruta, () => editor.value.slice(editor.selectionStart, editor.selectionEnd));
+menuIa(editor, () => ed.ruta, () => editor.value.slice(editor.selectionStart, editor.selectionEnd), () => {
+  const [a, b, ruta] = [editor.selectionStart, editor.selectionEnd, ed.ruta];
+  return (texto) => ed.ruta === ruta && escribir(a, b, texto);
+});
 menuIa(lectura, () => ed.ruta, () => {
   const s = getSelection();
   return s && lectura.contains(s.anchorNode) ? s.toString() : "";

@@ -71,3 +71,15 @@ console.log("bloques self-test OK");
   assert.equal(crudoDesde(c, 999), c.length);
   console.log("crudoDesde OK");
 }
+
+// Idioma de las respuestas (voz)
+{
+  globalThis.navigator ??= { language: "es-AR" };
+  const { detectarIdioma } = await import("../src/idioma.ts");
+  assert.equal(detectarIdioma("The force is equal to the mass times the acceleration", "es"), "en");
+  assert.equal(detectarIdioma("La fuerza es igual a la masa por la aceleración", "en"), "es");
+  assert.equal(detectarIdioma("A força é igual à massa vezes a aceleração, você não acha?", "es"), "pt");
+  assert.equal(detectarIdioma("Die Kraft ist gleich der Masse und nicht mehr", "es"), "de");
+  assert.equal(detectarIdioma("ok", "fr"), "fr", "poco texto: idioma por defecto");
+  console.log("detectarIdioma OK");
+}

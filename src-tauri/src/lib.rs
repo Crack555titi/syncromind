@@ -1,4 +1,5 @@
 mod boveda;
+mod calendario;
 mod estudio;
 mod gimnasio;
 mod ia;
@@ -446,7 +447,189 @@ async fn ia_nota(
         pregunta.as_deref(),
         seleccion.as_deref(),
     )?;
+    let t = ia.completar(&b, &s, &u, false).await?;
+    Ok(if accion == "formato" {
+        ia::sin_valla(&t)
+    } else {
+        t
+    })
+}
+
+/// Primeros `n` caracteres de una nota (para dar contexto a la IA).
+fn extracto(b: &Boveda, ruta: &str, n: usize) -> Option<String> {
+    Some(b.leer(ruta).ok()?.contenido().chars().take(n).collect())
+}
+
+/// Chat de la sección IA y de la burbuja: conoce lo que estás estudiando, tus notas recientes y tu calendario.
+#[tauri::command]
+async fn ia_chat(
+    b: State<'_, Boveda>,
+    e: State<'_, Estudio>,
+    ia: State<'_, Ia>,
+    mensajes: Vec<ia::Mensaje>,
+    nota: Option<String>,
+    desde: String,
+    hasta: String,
+) -> Result<String, String> {
+    libre(&e)?;
+    let mut ctx = Vec::new();
+    let vista = e.ver();
+    let estudiando = vista.activo.then_some(vista.nota).flatten();
+    if let Some(r) = &estudiando
+        && let Some(t) = extracto(&b, r, 3000)
+    {
+        ctx.push(format!(
+            "Está estudiando ahora (Pomodoro en curso) la nota «{r}»:\n{t}"
+        ));
+    }
+    if let Some(r) = nota.filter(|r| Some(r) != estudiando.as_ref())
+        && let Some(t) = extracto(&b, &r, 3000)
+    {
+        ctx.push(format!("Tiene abierta en pantalla la nota «{r}»:\n{t}"));
+    }
+    let mut recientes: Vec<(u64, String)> = b
+        .listar()
+        .into_iter()
+        .filter(|r| !r.starts_with("_plantillas/"))
+        .map(|r| (b.mtime(&r), r))
+        .collect();
+    recientes.sort_by_key(|x| std::cmp::Reverse(x.0));
+    if !recientes.is_empty() {
+        let nombres: Vec<&str> = recientes.iter().take(10).map(|(_, r)| r.as_str()).collect();
+        ctx.push(format!("Notas editadas hace poco: {}", nombres.join(", ")));
+    }
+    if let Ok(Some(ev)) = calendario::eventos(&b, &ia.http(), &desde, &hasta).await
+        && !ev.is_empty()
+    {
+        let lineas: Vec<String> = ev
+            .iter()
+            .map(|x| format!("- {} · {}", x.inicio, x.titulo))
+            .collect();
+        ctx.push(format!(
+            "Próximos eventos de su calendario:\n{}",
+            lineas.join("\n")
+        ));
+    }
+    let (s, u) = ia::prompt_chat(&ctx.join("\n\n"), &mensajes)?;
     ia.completar(&b, &s, &u, false).await
+}
+
+/// Foto de apuntes o PDF → nota nueva en «Importados/» con el texto transcrito. Devuelve su ruta.
+#[tauri::command]
+async fn importar_archivo(
+    b: State<'_, Boveda>,
+    e: State<'_, Estudio>,
+    ia: State<'_, Ia>,
+    nombre: String,
+    mime: String,
+    datos: String,
+) -> Result<String, String> {
+    libre(&e)?;
+    let (s, i) = ia::prompt_transcribir();
+    let texto = ia::sin_valla(&ia.gemini_archivo(&b, s, i, &mime, &datos).await?);
+    let base = nombre_importado(&nombre);
+    let existentes = b.listar();
+    let ruta = (1..)
+        .map(|n| {
+            if n == 1 {
+                format!("Importados/{base}")
+            } else {
+                format!("Importados/{base} ({n})")
+            }
+        })
+        .find(|r| !existentes.contains(r))
+        .unwrap_or_default();
+    b.crear_con(&ruta, &texto)?;
+    Ok(ruta)
+}
+
+/// «Clase 3 (foto).JPG» → «Clase 3 (foto)»: solo caracteres que la Bóveda acepta en un título.
+fn nombre_importado(archivo: &str) -> String {
+    let base = archivo.rsplit(['/', '\\']).next().unwrap_or("");
+    let base = base.rsplit_once('.').map_or(base, |(b, _)| b);
+    let limpio: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_(),".contains(c) {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect();
+    let limpio = limpio.trim().to_string();
+    if limpio.is_empty() || boveda::validar(&limpio).is_err() {
+        "Importado".into()
+    } else {
+        limpio
+    }
+}
+
+/// Voz → texto (en el idioma en que hables).
+#[tauri::command]
+async fn ia_voz(
+    b: State<'_, Boveda>,
+    ia: State<'_, Ia>,
+    mime: String,
+    datos: String,
+) -> Result<String, String> {
+    let (s, i) = ia::prompt_voz();
+    ia.gemini_archivo(&b, s, i, &mime, &datos).await
+}
+
+/// Pizarra: la IA lee las operaciones escritas a mano, da el resultado y corrige.
+#[tauri::command]
+async fn ia_pizarra(
+    b: State<'_, Boveda>,
+    ia: State<'_, Ia>,
+    imagen: String,
+    pregunta: Option<String>,
+) -> Result<String, String> {
+    let (s, i) = ia::prompt_pizarra(pregunta.as_deref());
+    ia.gemini_archivo(&b, &s, &i, "image/png", &imagen).await
+}
+
+#[tauri::command]
+fn calendario_conectado(b: State<Boveda>) -> Result<bool, String> {
+    Ok(calendario::url(&b)?.is_some())
+}
+
+#[tauri::command]
+fn calendario_guardar(b: State<Boveda>, url: String) -> Result<(), String> {
+    calendario::guardar(&b, &url)
+}
+
+#[tauri::command]
+async fn calendario_eventos(
+    b: State<'_, Boveda>,
+    ia: State<'_, Ia>,
+    desde: String,
+    hasta: String,
+) -> Result<Option<Vec<calendario::Evento>>, String> {
+    calendario::eventos(&b, &ia.http(), &desde, &hasta).await
+}
+
+#[cfg(test)]
+mod pruebas_importar {
+    #[test]
+    fn nombres_importados() {
+        assert_eq!(
+            super::nombre_importado("C:\\fotos\\Clase 3 (foto).JPG"),
+            "Clase 3 (foto)"
+        );
+        assert_eq!(super::nombre_importado("../../CON.pdf"), "Importado");
+        assert_eq!(
+            super::nombre_importado("apuntes#1[final].pdf"),
+            "apuntes 1 final"
+        );
+        assert_eq!(super::nombre_importado(".pdf"), "Importado");
+    }
 }
 
 /// Coach personal: bitácora de los últimos 14 días, récords y notas con #entrenamiento.
@@ -618,6 +801,13 @@ pub fn run() {
             listar_plantillas,
             eliminar_nota,
             eliminar_carpeta,
+            ia_chat,
+            importar_archivo,
+            ia_voz,
+            ia_pizarra,
+            calendario_conectado,
+            calendario_guardar,
+            calendario_eventos,
             conexiones,
             etiquetas,
             buscar_notas,

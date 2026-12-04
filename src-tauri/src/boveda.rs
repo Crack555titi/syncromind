@@ -277,7 +277,7 @@ impl Boveda {
 
     // ---------- Sincronización ----------
 
-    fn mtime(&self, rel: &str) -> u64 {
+    pub fn mtime(&self, rel: &str) -> u64 {
         self.ruta(rel)
             .ok()
             .and_then(|p| fs::metadata(p).ok()?.modified().ok())

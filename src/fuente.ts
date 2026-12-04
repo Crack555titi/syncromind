@@ -28,3 +28,21 @@ document.querySelectorAll<HTMLSelectElement>(".selector-fuente").forEach((s) => 
   });
 });
 aplicar(localStorage.getItem(CLAVE) ?? "");
+
+// Tamaño de letra: escala el texto de Bóveda y Anotador (los títulos crecen en proporción).
+const TAMANOS: Record<string, string> = { "0.9": "Letra chica", "1": "Letra normal", "1.15": "Letra grande", "1.3": "Letra muy grande" };
+const CLAVE_TAM = "syncromind:tamano";
+
+function aplicarTamano(t: string) {
+  if (!(t in TAMANOS)) t = "1";
+  document.documentElement.style.setProperty("--escala-escritura", t);
+  document.querySelectorAll<HTMLSelectElement>(".selector-tamano").forEach((s) => (s.value = t));
+}
+document.querySelectorAll<HTMLSelectElement>(".selector-tamano").forEach((s) => {
+  s.replaceChildren(...Object.entries(TAMANOS).map(([v, n]) => new Option(n, v)));
+  s.addEventListener("change", () => {
+    localStorage.setItem(CLAVE_TAM, s.value);
+    aplicarTamano(s.value);
+  });
+});
+aplicarTamano(localStorage.getItem(CLAVE_TAM) ?? "1");

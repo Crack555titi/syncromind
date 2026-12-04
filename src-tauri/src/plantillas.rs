@@ -28,7 +28,8 @@ pub fn listar(b: &Boveda) -> Result<Vec<String>, String> {
         .into_iter()
         .filter_map(|r| r.strip_prefix(&prefijo).map(String::from))
         .collect();
-    if v.is_empty() {
+    // Las de base se crean una sola vez: si el usuario las eliminó, no vuelven a aparecer.
+    if v.is_empty() && !b.borradas().iter().any(|(r, _)| r.starts_with(&prefijo)) {
         for (nombre, texto) in BASE {
             b.crear_con(&format!("{prefijo}{nombre}"), texto)?;
         }
@@ -75,5 +76,9 @@ mod tests {
         assert!(t.contains("# Clase 3"));
         assert!(instanciar(&b, "../fuera", "x", "2026-12-03").is_err());
         assert!(instanciar(&b, "Resumen de Clase", "x", "ayer").is_err());
+        b.eliminar_carpeta(CARPETA).unwrap();
+        assert!(listar(&b).unwrap().is_empty(), "eliminadas: no reaparecen");
+        b.crear_con(&format!("{CARPETA}/Mia"), "x").unwrap();
+        assert_eq!(listar(&b).unwrap(), vec!["Mia"]);
     }
 }

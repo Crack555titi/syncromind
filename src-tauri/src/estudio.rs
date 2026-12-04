@@ -64,11 +64,11 @@ pub enum Verificacion {
 pub struct Vista {
     restante_ms: u64,
     total_ms: u64,
-    activo: bool,
+    pub activo: bool,
     bloqueado: bool,
     reto: Option<String>,
     reto_ia: bool,
-    nota: Option<String>,
+    pub nota: Option<String>,
 }
 
 /// Sesión completada y verificada, lista para registrarse en la Bóveda.

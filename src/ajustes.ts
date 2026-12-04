@@ -198,8 +198,40 @@ $("aj-sincro-desvincular").addEventListener("click", async () => {
   pintarSincro();
 });
 
+// ---- Google Calendar (enlace iCal secreto, solo lectura) ----
+const calEstado = $("aj-cal-estado");
+const calUrl = $<HTMLInputElement>("aj-cal-url");
+const calQuitar = $<HTMLButtonElement>("aj-cal-quitar");
+
+async function pintarCalendario() {
+  try {
+    const si = await invoke<boolean>("calendario_conectado");
+    calEstado.textContent = si ? "Conectado ✓" : "Sin conectar.";
+    calEstado.classList.toggle("ok", si);
+    calQuitar.hidden = !si;
+  } catch (e) {
+    calEstado.textContent = String(e);
+  }
+}
+$("aj-cal-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await invoke("calendario_guardar", { url: calUrl.value });
+    calUrl.value = "";
+    await pintarCalendario();
+    calEstado.textContent = "Conectado ✓ · Mira tus próximos eventos en Inicio.";
+  } catch (err) {
+    calEstado.textContent = String(err);
+  }
+});
+calQuitar.addEventListener("click", async () => {
+  await invoke("calendario_guardar", { url: "" }).catch(() => {});
+  pintarCalendario();
+});
+
 export async function montarAjustes() {
   pintarSincro();
+  pintarCalendario();
   pintarConfigMcp();
   try {
     pintar(await invoke<Estado>("ia_estado"));

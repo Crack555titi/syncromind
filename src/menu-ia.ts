@@ -24,7 +24,9 @@ function situar(el: HTMLElement, x: number, y: number) {
   el.style.top = `${Math.max(8, Math.min(y, innerHeight - height - 8))}px`;
 }
 
-function preguntar(x: number, y: number, ruta: string, seleccion: string, accion: string, pregunta?: string) {
+type Reemplazo = ((texto: string) => void) | null;
+
+function preguntar(x: number, y: number, ruta: string, seleccion: string, accion: string, pregunta?: string, reemplazar: Reemplazo = null) {
   cerrarMenu();
   const cabecera = document.createElement("div");
   cabecera.className = "panel-ia-cabecera";
@@ -42,10 +44,23 @@ function preguntar(x: number, y: number, ruta: string, seleccion: string, accion
   salida.setAttribute("aria-live", "polite");
   panel.replaceChildren(cabecera, salida);
   situar(panel, x, y);
-  consultar(salida, [], "ia_nota", { ruta, accion, pregunta: pregunta ?? null, seleccion }).then(() => situar(panel, x, y));
+  consultar(salida, [], "ia_nota", { ruta, accion, pregunta: pregunta ?? null, seleccion }).then((t) => {
+    if (t && reemplazar && (accion === "mejorar" || accion === "formato")) {
+      const usar = document.createElement("button");
+      usar.type = "button";
+      usar.className = "boton boton-chico";
+      usar.textContent = "REEMPLAZAR LA SELECCIÓN";
+      usar.onclick = () => {
+        reemplazar(t);
+        panel.hidden = true;
+      };
+      panel.append(usar);
+    }
+    situar(panel, x, y);
+  });
 }
 
-function abrir(x: number, y: number, ruta: string, seleccion: string) {
+function abrir(x: number, y: number, ruta: string, seleccion: string, reemplazar: Reemplazo) {
   const opcion = (texto: string, accion: () => void) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -64,6 +79,8 @@ function abrir(x: number, y: number, ruta: string, seleccion: string) {
     if (e.key === "Enter" && libre.value.trim()) preguntar(x, y, ruta, seleccion, "preguntar", libre.value);
   });
   menu.replaceChildren(
+    opcion("Mejorar la redacción", () => preguntar(x, y, ruta, seleccion, "mejorar", undefined, reemplazar)),
+    opcion("Dar formato bonito", () => preguntar(x, y, ruta, seleccion, "formato", undefined, reemplazar)),
     opcion("Explicar con IA", () => preguntar(x, y, ruta, seleccion, "explicar")),
     opcion("Resumir con IA", () => preguntar(x, y, ruta, seleccion, "resumir")),
     opcion("Preguntas de repaso", () => preguntar(x, y, ruta, seleccion, "preguntas")),
@@ -84,12 +101,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 /** Activa el menú en `zona`: `ruta` es la nota abierta y `seleccion` el texto seleccionado ahora. */
-export function menuIa(zona: HTMLElement, ruta: () => string | null, seleccion: () => string) {
+export function menuIa(zona: HTMLElement, ruta: () => string | null, seleccion: () => string, capturar: () => Reemplazo = () => null) {
   zona.addEventListener("contextmenu", (e) => {
     const texto = seleccion().trim();
     const r = ruta();
     if (!texto || !r) return;
     e.preventDefault();
-    abrir(e.clientX, e.clientY, r, texto);
+    abrir(e.clientX, e.clientY, r, texto, capturar());
   });
 }

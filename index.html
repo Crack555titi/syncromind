@@ -86,6 +86,8 @@
           <span id="m-gim" class="metrica-valor">0/0 objetivos</span>
         </a>
       </nav>
+      <h2 id="cal-titulo" class="seccion seccion-grande" hidden>PRÓXIMOS EVENTOS</h2>
+      <div id="cal-eventos" class="eventos" hidden></div>
     </main>
 
     <section id="vista-boveda" class="boveda" hidden>
@@ -98,6 +100,9 @@
           <datalist id="carpetas-existentes"></datalist>
           <button type="submit" aria-label="Crear nota">+</button>
         </form>
+        <button id="importar" class="boton boton-chico" type="button" title="Pasa a texto una foto de tus apuntes o un PDF (con Gemini)">IMPORTAR FOTO O PDF</button>
+        <input id="importar-archivo" type="file" accept="image/*,application/pdf" hidden />
+        <p id="importar-estado" class="aj-estado" role="status" hidden></p>
         <nav id="arbol" class="arbol" aria-label="Notas"></nav>
       </aside>
       <div class="editor-panel">
@@ -136,6 +141,7 @@
 " title="Separador">―</button>
             <button type="button" data-insertar="[[" title="Enlazar otra nota">[[ Enlace</button>
             <select class="formato-sel selector-fuente" aria-label="Fuente de letra"></select>
+            <select class="formato-sel selector-tamano" aria-label="Tamaño de letra"></select>
             <input id="formato-tag" class="formato-tag" list="tags-existentes" placeholder="#etiqueta" aria-label="Añadir etiqueta (Enter)" maxlength="60" />
             <datalist id="tags-existentes"></datalist>
           </div>
@@ -149,12 +155,18 @@
             <button type="button" class="boton boton-chico" data-accion="resumir" disabled>RESUMIR</button>
             <button type="button" class="boton boton-chico" data-accion="explicar" disabled>EXPLICAR</button>
             <button type="button" class="boton boton-chico" data-accion="preguntas" disabled>PREGUNTAS</button>
+            <button type="button" class="boton boton-chico" data-accion="mejorar" disabled title="Corrige y mejora la redacción">MEJORAR</button>
+            <button type="button" class="boton boton-chico" data-accion="formato" disabled title="Títulos, listas, negritas y resaltados">DAR FORMATO</button>
             <form id="ia-form" class="ia-form">
               <input id="ia-pregunta" class="campo" placeholder="Pregunta sobre esta nota…" maxlength="500" aria-label="Pregunta a la IA sobre la nota" />
               <button class="boton boton-chico" data-accion="preguntar" disabled>PREGUNTAR</button>
             </form>
           </div>
           <div id="ia-respuesta" class="ia-respuesta" hidden aria-live="polite"></div>
+          <div id="ia-aplicar-fila" class="controles" hidden>
+            <button id="ia-aplicar" class="boton boton-chico" type="button">REEMPLAZAR LA NOTA CON ESTO</button>
+            <span class="aj-estado">Se puede deshacer con Ctrl+Z o desde VERSIONES.</span>
+          </div>
         </div>
       </div>
       <aside class="enlaces-panel">
@@ -185,6 +197,7 @@
         <select id="plantilla" class="campo" aria-label="Plantilla para la nueva página">
           <option value="">Página vacía</option>
         </select>
+        <button id="pizarra-boton" class="boton boton-chico" type="button" aria-pressed="false">PIZARRA</button>
         <nav id="paginas" class="paginas" aria-label="Páginas"></nav>
       </aside>
 
@@ -193,6 +206,7 @@
           <div class="pagina-cabecera">
             <div id="pagina-ruta" class="pagina-ruta"></div>
             <select class="formato-sel selector-fuente" aria-label="Fuente de letra"></select>
+            <select class="formato-sel selector-tamano" aria-label="Tamaño de letra"></select>
             <button id="eliminar-pagina" class="boton boton-chico boton-peligro" type="button" title="Eliminar esta página para siempre" hidden>ELIMINAR</button>
           </div>
           <h1 id="pagina-titulo" class="pagina-titulo">Sin página</h1>
@@ -200,6 +214,18 @@
           <p id="pagina-vacia" class="modulo-desc pagina-vacia">Elige una página a la izquierda o crea una nueva. Escribe «/» para elegir el tipo de bloque.</p>
           <div id="bloques" class="bloques" aria-label="Contenido de la página"></div>
           <textarea id="estudio-editor" hidden disabled aria-hidden="true"></textarea>
+        </div>
+        <div id="pizarra" class="pizarra" hidden>
+          <div id="pizarra-controles" class="formato" role="toolbar" aria-label="Herramientas de la pizarra">
+            <button type="button" data-herramienta="texto" aria-pressed="true">✎ Tiza</button>
+            <button type="button" data-herramienta="acero" aria-pressed="false">✎ Azul</button>
+            <button type="button" data-herramienta="borrador" aria-pressed="false">⌫ Borrador</button>
+            <button type="button" data-accion="deshacer">↶ Deshacer</button>
+            <button type="button" data-accion="limpiar">Limpiar</button>
+            <button type="button" data-accion="revisar" class="pizarra-ia">REVISAR CON IA</button>
+          </div>
+          <canvas id="pizarra-lienzo" class="pizarra-lienzo" aria-label="Pizarra: escribe tus operaciones a mano"></canvas>
+          <div id="pizarra-salida" class="ia-respuesta" hidden aria-live="polite"></div>
         </div>
       </div>
 
@@ -313,6 +339,11 @@
       </template>
     </section>
 
+    <section id="vista-ia" class="vista-ia" hidden>
+      <h2 class="seccion">IA · TU COMPAÑERO DE ESTUDIO</h2>
+      <div id="ia-chat"></div>
+    </section>
+
     <section id="vista-ajustes" class="ajustes" hidden>
       <h2 class="seccion">AJUSTES · IA</h2>
       <p id="aj-movil" class="aj-estado" hidden>En el celular la IA usa Gemini con tu propia clave (free tier). El texto de la nota o de la bitácora se envía a Google.</p>
@@ -368,6 +399,16 @@
           </div>
         </div>
       </article>
+      <article id="aj-calendario" class="ejercicio">
+        <span class="ej-nombre">GOOGLE CALENDAR · SOLO LECTURA</span>
+        <p class="aj-estado">En Google Calendar (en la web): Configuración → tu calendario → «Integrar el calendario» → copia la «Dirección secreta en formato iCal» y pégala aquí. Verás tus próximos eventos en Inicio y la IA los tendrá en cuenta. El enlace se guarda cifrado.</p>
+        <p id="aj-cal-estado" class="aj-estado"></p>
+        <form id="aj-cal-form" class="controles">
+          <input id="aj-cal-url" class="campo campo-ancho" type="password" autocomplete="off" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label="Dirección secreta en formato iCal" required />
+          <button class="boton" type="submit">CONECTAR</button>
+          <button id="aj-cal-quitar" class="boton" type="button" hidden>DESCONECTAR</button>
+        </form>
+      </article>
       <article id="aj-mcp-bloque" class="ejercicio">
         <span class="ej-nombre">IA EXTERNA · MCP (SOLO LECTURA)</span>
         <p class="aj-estado">Deja que Claude Desktop, Claude Code u otro cliente MCP busque y lea tus notas. Funciona solo en esta PC, sin abrir puertos, y nunca puede escribir. Si la IA es de la nube, el texto de las notas que lea sale de tu equipo. Durante el bloqueo del Pomodoro no puede leer nada.</p>
@@ -393,6 +434,9 @@
       </a>
       <a href="#gimnasio" data-modulo="gimnasio">
         <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>GIMNASIO
+      </a>
+      <a href="#ia" data-modulo="ia">
+        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8Z"/></svg>IA
       </a>
     </nav>
   </body>

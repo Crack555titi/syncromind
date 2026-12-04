@@ -1,5 +1,6 @@
 // Dashboard: resumen con datos reales de los tres módulos (sin datos inventados).
 import { invoke } from "@tauri-apps/api/core";
+import { rango } from "./chat";
 
 interface Registro { fecha: string; series: number; reps: number; peso: number }
 interface Ejercicio { objetivo: number; registros: Registro[] }
@@ -82,7 +83,41 @@ async function intentar<T>(cmd: string, porDefecto: T): Promise<T> {
   }
 }
 
+interface Evento { inicio: string; fin: string; titulo: string }
+const formatoDia = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const formatoHora = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+async function pintarEventos() {
+  const caja = $("cal-eventos");
+  let lista: Evento[] | null;
+  try {
+    lista = await invoke<Evento[] | null>("calendario_eventos", rango(14));
+  } catch (e) {
+    lista = [];
+    caja.replaceChildren(Object.assign(document.createElement("p"), { className: "modulo-desc", textContent: String(e) }));
+  }
+  $("cal-titulo").hidden = caja.hidden = lista === null;
+  if (!lista?.length) {
+    if (lista) caja.childElementCount || caja.replaceChildren(Object.assign(document.createElement("p"), { className: "modulo-desc", textContent: "Nada en los próximos 14 días." }));
+    return;
+  }
+  caja.replaceChildren(...lista.slice(0, 8).map((ev) => {
+    const d = document.createElement("div");
+    d.className = "evento";
+    const conHora = ev.inicio.length > 10;
+    const fechaEv = new Date(conHora ? ev.inicio : `${ev.inicio}T00:00:00`);
+    const cuando = document.createElement("span");
+    cuando.className = "evento-cuando";
+    cuando.textContent = `${formatoDia.format(fechaEv)}${conHora ? " · " + formatoHora.format(fechaEv) : ""}`;
+    const titulo = document.createElement("span");
+    titulo.textContent = ev.titulo;
+    d.append(cuando, titulo);
+    return d;
+  }));
+}
+
 export async function montarDashboard() {
+  pintarEventos();
   const [notas, bit, est] = await Promise.all([
     intentar<string[]>("listar_notas", []),
     intentar<{ ejercicios: Ejercicio[] }>("gimnasio_listar", { ejercicios: [] }),

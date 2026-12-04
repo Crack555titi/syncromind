@@ -13,9 +13,12 @@ export async function consultar(
   salida.classList.add("pensando");
   salida.textContent = "Pensando… (la IA local puede tardar unos segundos)";
   try {
-    salida.textContent = await invoke<string>(cmd, args); // textContent: nunca se interpreta como HTML
+    const t = await invoke<string>(cmd, args);
+    salida.textContent = t; // textContent: nunca se interpreta como HTML
+    return t;
   } catch (e) {
     salida.textContent = String(e);
+    return null;
   } finally {
     salida.classList.remove("pensando");
     botones.forEach((b) => (b.disabled = false));
