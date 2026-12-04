@@ -1,11 +1,11 @@
 // Auditoría de seguridad con IA local y gratuita (Ollama). Nada sale de tu máquina.
 // Uso: node scripts/security-review.mjs [archivo ...]
-// Modelo: variable OLLAMA_MODEL (por defecto llama3.1:8b). Servidor: OLLAMA_HOST (por defecto http://127.0.0.1:11434).
+// Modelo: variable OLLAMA_MODEL (por defecto qwen3:8b). Servidor: OLLAMA_HOST (por defecto http://127.0.0.1:11434).
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, extname, relative } from "node:path";
 
 const HOST = process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
-const MODEL = process.env.OLLAMA_MODEL || "llama3.1:8b";
+const MODEL = process.env.OLLAMA_MODEL || "qwen3:8b";
 const MAX_CHARS = 20000; // shortcut: archivos más grandes se truncan; trocear si aparecen archivos así
 const EXTS = new Set([".ts", ".tsx", ".js", ".html", ".rs", ".json", ".svelte", ".vue"]);
 const root = join(import.meta.dirname, "..");

@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { sincronizar, type EstadoSincro } from "./sincro";
 
-interface Config { modelo_ollama: string; modelo_gemini: string; respaldo_gemini: boolean; mcp_activo: boolean; mcp_excluir: string[] }
+interface Config { modelo_ollama: string; modelo_gemini: string; respaldo_gemini: boolean; preferir_gemini: boolean; mcp_activo: boolean; mcp_excluir: string[] }
 interface Estado extends Config { clave_gemini: boolean; ollama_ok: boolean; modelos: string[]; movil: boolean }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +15,7 @@ const clave = $<HTMLInputElement>("aj-clave");
 const borrar = $<HTMLButtonElement>("aj-borrar");
 const modeloGemini = $<HTMLInputElement>("aj-modelo-gemini");
 const respaldo = $<HTMLInputElement>("aj-respaldo");
+const preferir = $<HTMLInputElement>("aj-preferir");
 const msg = $("aj-msg");
 const mcp = $<HTMLInputElement>("aj-mcp");
 const mcpExcluir = $<HTMLInputElement>("aj-mcp-excluir");
@@ -41,6 +42,9 @@ function pintar(e: Estado) {
   borrar.hidden = !e.clave_gemini;
   respaldo.disabled = !e.clave_gemini;
   respaldo.checked = e.clave_gemini && e.respaldo_gemini;
+  preferir.disabled = !e.clave_gemini;
+  preferir.checked = e.preferir_gemini;
+  $("aj-preferir-fila").hidden = e.movil; // en el móvil siempre es Gemini
 }
 
 async function guardarConfig() {
@@ -48,6 +52,7 @@ async function guardarConfig() {
     modelo_ollama: modeloOllama.value.trim(),
     modelo_gemini: modeloGemini.value.trim(),
     respaldo_gemini: respaldo.checked,
+    preferir_gemini: preferir.checked,
     mcp_activo: mcp.checked,
     mcp_excluir: mcpExcluir.value.split(",").map((c) => c.trim().replace(/\/+$/, "")).filter(Boolean),
   };
